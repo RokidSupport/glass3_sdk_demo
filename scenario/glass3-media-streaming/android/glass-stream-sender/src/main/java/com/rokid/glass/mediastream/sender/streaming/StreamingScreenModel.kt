@@ -96,6 +96,7 @@ internal class StreamingScreenModel {
         } else {
             appendLine("发送：--")
         }
+        appendLine("限制原因：${stats.videoQualityLimitationReason}")
         appendLine("视频码率：${stats.videoBitrateBps / 1_000} kbps")
         appendLine("音频码率：${stats.audioBitrateBps / 1_000} kbps")
         appendLine("丢包：${stats.packetsLost}　RTT：${stats.roundTripTimeMs} ms")

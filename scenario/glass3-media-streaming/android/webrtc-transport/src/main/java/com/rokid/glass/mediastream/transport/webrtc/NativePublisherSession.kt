@@ -2,17 +2,18 @@ package com.rokid.glass.mediastream.transport.webrtc
 
 import android.content.Context
 import android.os.SystemClock
+import android.util.Log
 import com.rokid.glass.mediastream.transport.signaling.IceCandidatePayload
 import com.rokid.glass.mediastream.transport.webrtc.audio.AudioDeviceModuleConfig
 import com.rokid.glass.mediastream.transport.webrtc.audio.WebRtcAudioAdapter
 import com.rokid.glass.mediastream.transport.webrtc.audio.WebRtcAudioDeviceModuleFactory
+import com.rokid.glass.mediastream.transport.webrtc.video.HardwareFirstVideoEncoderFactory
 import com.rokid.glass.mediastream.transport.webrtc.video.VideoFrameTarget
 import java.util.concurrent.atomic.AtomicBoolean
 import livekit.org.webrtc.AudioSource
 import livekit.org.webrtc.AudioTrack
 import livekit.org.webrtc.DataChannel
 import livekit.org.webrtc.DefaultVideoDecoderFactory
-import livekit.org.webrtc.DefaultVideoEncoderFactory
 import livekit.org.webrtc.EglBase
 import livekit.org.webrtc.IceCandidate
 import livekit.org.webrtc.MediaConstraints
@@ -162,11 +163,15 @@ private class NativePublisherSession private constructor(
 
                 val builder = PeerConnectionFactory.builder()
                     .setAudioDeviceModule(createdAudioDeviceModule)
-                if (options.videoEnabled) {
+                val videoEncoderFactory = if (options.videoEnabled) {
                     val eglContext = requireNotNull(createdEglBase).eglBaseContext
-                    builder
-                        .setVideoEncoderFactory(DefaultVideoEncoderFactory(eglContext, true, true))
-                        .setVideoDecoderFactory(DefaultVideoDecoderFactory(eglContext))
+                    HardwareFirstVideoEncoderFactory(eglContext).also { factory ->
+                        builder
+                            .setVideoEncoderFactory(factory)
+                            .setVideoDecoderFactory(DefaultVideoDecoderFactory(eglContext))
+                    }
+                } else {
+                    null
                 }
                 val createdFactory = builder.createPeerConnectionFactory()
                 factory = createdFactory
@@ -207,6 +212,13 @@ private class NativePublisherSession private constructor(
                     )
                     check(transceiver.direction == RtpTransceiver.RtpTransceiverDirection.SEND_ONLY) {
                         "Video transceiver is not send-only"
+                    }
+                    // 让 SDP 优先协商 H.264；即使这里失败，编码器工厂的 H.264 排序仍然生效。
+                    videoEncoderFactory?.codecCapabilities()?.let { capabilities ->
+                        runCatching { transceiver.setCodecPreferences(capabilities) }
+                            .onFailure { error ->
+                                Log.w(TAG, "Failed to prefer H.264 in SDP", error)
+                            }
                     }
                     val videoSender = transceiver.sender
                     configureVideoBitrate(
@@ -392,6 +404,7 @@ private class NativePublisherSession private constructor(
                 }
             }
 
+        private const val TAG = "NativePublisherSession"
         private const val STREAM_ID = "glass-stream"
         private const val VIDEO_TRACK_ID = "glass-video"
         private const val AUDIO_TRACK_ID = "glass-audio"
