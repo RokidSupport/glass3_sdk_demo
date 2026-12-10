@@ -7,21 +7,25 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.rokid.glass.mediastream.sender.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StreamingActivityLayoutInstrumentedTest {
     @Test
-    fun start_action_is_fully_visible_on_one_line() {
+    fun scan_action_is_fully_visible_on_one_line() {
         ActivityScenario.launch(StreamingActivity::class.java).use { scenario ->
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
 
             scenario.onActivity { activity ->
-                val startButton = activity.findViewById<Button>(R.id.startButton)
+                val scanButton = activity.findViewById<Button>(R.id.scanButton)
 
-                assertEquals(1, startButton.lineCount)
-                assertFalse(startButton.layout?.getEllipsisCount(0)?.let { it > 0 } ?: true)
+                assertTrue(scanButton.isShown)
+                val focus = activity.currentFocus?.id
+                assertTrue(focus == R.id.scanButton || focus == R.id.startButton)
+                assertEquals(1, scanButton.lineCount)
+                assertFalse(scanButton.layout?.getEllipsisCount(0)?.let { it > 0 } ?: true)
             }
         }
     }

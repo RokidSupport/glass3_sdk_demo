@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
+import QRCode from 'qrcode';
 
 import { encodeEnvelope, parseEnvelope } from './protocol.js';
 import { RoomRegistry } from './room-registry.js';
@@ -34,6 +35,33 @@ function resolveStaticFile(publicDir, pathname) {
   return candidate;
 }
 
+async function sendConnectionQr(requestUrl, response) {
+  const payload = requestUrl.searchParams.get('url') ?? '';
+  let endpoint;
+  try {
+    if (payload.length <= 512) endpoint = new URL(payload);
+  } catch {
+    // Invalid QR payload.
+  }
+  if (
+    !endpoint || !['ws:', 'wss:'].includes(endpoint.protocol) || endpoint.pathname !== '/ws' ||
+    endpoint.username || endpoint.password || endpoint.search || endpoint.hash || !endpoint.hostname
+  ) {
+    response.writeHead(400);
+    response.end('Invalid signaling URL');
+    return;
+  }
+
+  try {
+    const png = await QRCode.toBuffer(endpoint.href, { errorCorrectionLevel: 'M', scale: 8 });
+    response.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+    response.end(png);
+  } catch {
+    response.writeHead(500);
+    response.end('Could not generate QR code');
+  }
+}
+
 export function createServer({ host = '0.0.0.0', port = 8080, publicDir }) {
   const registry = new RoomRegistry();
   const staticRoot = normalizePublicDir(publicDir);
@@ -49,6 +77,11 @@ export function createServer({ host = '0.0.0.0', port = 8080, publicDir }) {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       response.writeHead(405, { allow: 'GET, HEAD' });
       response.end();
+      return;
+    }
+
+    if (request.method === 'GET' && requestUrl.pathname === '/connection-qr.png') {
+      await sendConnectionQr(requestUrl, response);
       return;
     }
 

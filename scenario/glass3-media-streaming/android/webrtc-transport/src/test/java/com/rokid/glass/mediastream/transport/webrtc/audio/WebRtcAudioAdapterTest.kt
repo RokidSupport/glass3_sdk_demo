@@ -11,34 +11,49 @@ import org.junit.Test
 
 class WebRtcAudioAdapterTest {
     @Test
-    fun `a 320 byte empty callback requests exactly one ten millisecond wait`() {
-        val waitClock = MutableNanoClock()
-        val waitCondition = ControlledPcmWaitCondition(waitClock)
-        val ringBuffer = PcmRingBuffer(
-            capacityBytes = 16_000,
-            bytesPerSecond = 32_000,
-            clock = waitClock,
-            waitConditionFactory = { waitCondition },
-        )
-        val adapter = WebRtcAudioAdapter(ringBuffer, NanoClock { 123_456L })
+    fun `queued pcm is delivered every ten milliseconds and never in a catch-up burst`() {
+        val clock = MutableNanoClock()
+        val waits = mutableListOf<Long>()
+        val ringBuffer = PcmRingBuffer(capacityBytes = 3_840, bytesPerSecond = 32_000)
+        val adapter = WebRtcAudioAdapter(ringBuffer, clock) { ns ->
+            waits += ns
+            clock.advanceBy(ns)
+        }
+        val target = ByteBuffer.allocateDirect(320)
+        adapter.onAudioFrame(pcmFrame(ByteArray(1_280), timestampNs = 1L))
 
-        val timestamp = adapter.onBuffer(
-            ByteBuffer.allocateDirect(320),
-            AudioFormat.ENCODING_PCM_16BIT,
-            1,
-            16_000,
-            0,
-            0L,
-        )
+        fun read() = adapter.onBuffer(target, AudioFormat.ENCODING_PCM_16BIT, 1, 16_000, 0, 0L)
 
-        assertEquals(123_456L, timestamp)
-        assertEquals(listOf(TimeUnit.MILLISECONDS.toNanos(10)), waitCondition.awaitRequestsNs)
+        read()
+        read()
+        clock.advanceBy(TimeUnit.MILLISECONDS.toNanos(35))
+        read()
+        read()
+
+        assertEquals(listOf(40L, 10L, 10L).map(TimeUnit.MILLISECONDS::toNanos), waits)
+        assertEquals(0L, ringBuffer.metrics().silenceBytes)
+    }
+
+    @Test
+    fun `send startup keeps recent pcm instead of streaming the full backlog`() {
+        val ringBuffer = PcmRingBuffer(capacityBytes = 3_840, bytesPerSecond = 32_000)
+        val clock = MutableNanoClock()
+        val adapter = WebRtcAudioAdapter(ringBuffer, clock, clock::advanceBy)
+        val stale = ByteArray(640) { 1 }
+        val current = ByteArray(1_280) { 2 }
+        adapter.onAudioFrame(pcmFrame(stale + current, timestampNs = 1L))
+        val target = ByteBuffer.allocateDirect(320)
+
+        adapter.onBuffer(target, AudioFormat.ENCODING_PCM_16BIT, 1, 16_000, 0, 0L)
+
+        assertArrayEquals(current.copyOf(320), target.bytes(320))
+        assertEquals(stale.size.toLong(), ringBuffer.metrics().droppedBytes)
     }
 
     @Test
     fun `glass pcm is returned through the exact webrtc callback with capture timestamp and silence`() {
         val ringBuffer = PcmRingBuffer(capacityBytes = 16_000, bytesPerSecond = 32_000)
-        val adapter = WebRtcAudioAdapter(ringBuffer, NanoClock { 9_999L })
+        val adapter = MutableNanoClock(9_999L).let { WebRtcAudioAdapter(ringBuffer, it, it::advanceBy) }
         adapter.onAudioFrame(pcmFrame(byteArrayOf(1, 2, 3, 4), timestampNs = 700L))
         val target = ByteBuffer.allocateDirect(320)
 
@@ -61,7 +76,8 @@ class WebRtcAudioAdapterTest {
     @Test
     fun `empty webrtc callback uses the adapter clock and returns one silent frame`() {
         val ringBuffer = PcmRingBuffer(capacityBytes = 16_000, bytesPerSecond = 32_000)
-        val adapter = WebRtcAudioAdapter(ringBuffer, NanoClock { 123_456L })
+        val clock = MutableNanoClock(123_456L)
+        val adapter = WebRtcAudioAdapter(ringBuffer, clock, clock::advanceBy)
         val target = ByteBuffer.allocateDirect(320)
 
         val timestamp = adapter.onBuffer(
@@ -73,7 +89,7 @@ class WebRtcAudioAdapterTest {
             88L,
         )
 
-        assertEquals(123_456L, timestamp)
+        assertEquals(123_456L + TimeUnit.MILLISECONDS.toNanos(40), timestamp)
         assertEquals(0, target.position())
         assertArrayEquals(ByteArray(320), target.bytes(320))
     }

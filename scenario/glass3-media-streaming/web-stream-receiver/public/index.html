@@ -30,10 +30,13 @@
           <code id="pageAddress"></code>
         </div>
         <div class="connection-row">
-          <span>眼镜端填写的信令地址</span>
+          <span>信令地址</span>
           <code id="signalingAddress"></code>
         </div>
-        <p>点击“开始接收”，再在眼镜端输入上面的信令地址。当前支持同一房间一台眼镜和一个浏览器。</p>
+        <div id="connectionQrPanel" class="connection-qr">
+          <img id="connectionQr" alt="眼镜连接二维码" width="140" height="140" hidden />
+          <p id="connectionQrHint">点击「开始接收」，再用眼镜端的「扫一扫」扫描此码。</p>
+        </div>
       </section>
 
       <section class="viewer-card">
@@ -41,7 +44,7 @@
           <video id="remoteVideo" autoplay playsinline muted></video>
           <div id="videoPlaceholder" class="placeholder">
             <strong>等待眼镜连接</strong>
-            <span>先点击“开始接收”，再在眼镜端填写本机局域网地址。</span>
+            <span>先点击「开始接收」，再用眼镜扫描连接二维码。</span>
           </div>
         </div>
         <p id="errorMessage" class="error" hidden></p>

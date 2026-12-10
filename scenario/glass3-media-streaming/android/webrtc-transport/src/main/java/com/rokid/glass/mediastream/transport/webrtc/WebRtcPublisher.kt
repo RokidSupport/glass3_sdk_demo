@@ -75,7 +75,10 @@ internal interface PublisherSession {
 class WebRtcPublisher internal constructor(
     private val sessionFactory: PublisherSessionFactory,
     private val ringBufferFactory: () -> PcmRingBuffer = {
-        PcmRingBuffer(bytesPerSecond = EXTERNAL_PCM_BYTES_PER_SECOND)
+        PcmRingBuffer(
+            capacityBytes = EXTERNAL_PCM_BUFFER_BYTES,
+            bytesPerSecond = EXTERNAL_PCM_BYTES_PER_SECOND,
+        )
     },
 ) : MediaPublisher {
     constructor(context: Context) : this(NativePublisherSessionFactory(context.applicationContext))
@@ -656,5 +659,6 @@ class WebRtcPublisher internal constructor(
         const val NETWORK_DISCONNECTED = "NETWORK_DISCONNECTED"
         const val MAX_PENDING_CANDIDATES = 256
         const val EXTERNAL_PCM_BYTES_PER_SECOND = 32_000
+        const val EXTERNAL_PCM_BUFFER_BYTES = EXTERNAL_PCM_BYTES_PER_SECOND * 120 / 1_000
     }
 }

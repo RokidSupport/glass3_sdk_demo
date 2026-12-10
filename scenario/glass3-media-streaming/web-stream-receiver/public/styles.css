@@ -66,7 +66,10 @@ h1 { margin: 0; font-size: clamp(28px, 4vw, 46px); letter-spacing: -0.035em; }
 .connection-row { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 14px; align-items: baseline; }
 .connection-row span { color: #77879d; font-size: 13px; }
 .connection-row code { overflow-wrap: anywhere; color: #bcd5ff; font-size: 14px; }
-.connection-card p { margin: 2px 0 0 204px; color: #7e8da3; font-size: 13px; line-height: 1.6; }
+.connection-qr { display: flex; align-items: center; gap: 14px; }
+.connection-qr[hidden] { display: none; }
+.connection-qr img { flex: none; background: #fff; border-radius: 8px; }
+.connection-qr p { margin: 0; color: #b6c4d7; font-size: 13px; line-height: 1.6; }
 
 .viewer-card { border-radius: 20px; overflow: hidden; }
 .video-stage { position: relative; aspect-ratio: 16 / 9; min-height: 260px; background: #020407; }
@@ -133,7 +136,7 @@ h2 { margin: 0; font-size: 17px; }
   .connection-row { grid-template-columns: 132px minmax(0, 1fr); gap: 8px; }
   .connection-row span { font-size: 11px; }
   .connection-row code { font-size: 12px; }
-  .connection-card p { margin: 0; font-size: 11px; line-height: 1.45; }
+
 
   .viewer-card { grid-area: viewer; align-self: start; border-radius: 16px; }
   .video-stage { min-height: 0; }
@@ -163,7 +166,7 @@ h2 { margin: 0; font-size: 17px; }
 @media (max-width: 900px) {
   .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .connection-row { grid-template-columns: 1fr; gap: 4px; }
-  .connection-card p { margin-left: 0; }
+
 }
 
 @media (max-width: 560px) {

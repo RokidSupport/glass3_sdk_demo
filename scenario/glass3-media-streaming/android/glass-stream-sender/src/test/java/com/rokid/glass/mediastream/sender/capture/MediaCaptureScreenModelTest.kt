@@ -47,11 +47,10 @@ class MediaCaptureScreenModelTest {
                 viewState.mediaSelectionEnabled,
             )
             assertEquals("$state keep screen on", policy.keepScreenOn, viewState.keepScreenOn)
-            assertFalse("$state record", viewState.recordEnabled)
+            assertEquals("$state record", policy.start, viewState.recordEnabled)
             assertFalse("$state stop recording", viewState.stopRecordingEnabled)
             assertFalse("$state save frame", viewState.saveFrameEnabled)
             assertFalse("$state play", viewState.playEnabled)
-            assertFalse("$state stop playback", viewState.stopPlaybackEnabled)
         }
     }
 
@@ -205,7 +204,24 @@ class MediaCaptureScreenModelTest {
     }
 
     @Test
-    fun recording_requires_live_pcm_and_prevents_a_second_recording() {
+    fun direct_recording_can_be_cancelled_while_the_microphone_is_preparing() {
+        val preparing = model.render(
+            MediaCaptureScreenInput(
+                status = CaptureStatus(CaptureState.PREPARING),
+                permissionPending = true,
+                recordingState = RecordingState.PREPARING,
+            ),
+        )
+
+        assertFalse(preparing.recordEnabled)
+        assertFalse(preparing.startEnabled)
+        assertFalse(preparing.mediaSelectionEnabled)
+        assertTrue(preparing.stopRecordingEnabled)
+        assertTrue(preparing.recordingStatusText.contains("正在准备麦克风"))
+    }
+
+    @Test
+    fun recording_during_capture_requires_live_pcm_and_prevents_a_second_recording() {
         val metrics = AudioCaptureMetrics(
             sampleRateHz = 16_000,
             channelCount = 1,
@@ -325,8 +341,8 @@ class MediaCaptureScreenModelTest {
         assertFalse(savingSnapshot.playEnabled)
         assertFalse(withoutFile.playEnabled)
         assertFalse(playing.playEnabled)
-        assertTrue(playing.stopPlaybackEnabled)
         assertFalse(playing.startEnabled)
+        assertFalse(playing.recordEnabled)
         assertFalse(finalizing.startEnabled)
     }
 
@@ -420,7 +436,6 @@ class MediaCaptureScreenModelTest {
         assertFalse(released.stopRecordingEnabled)
         assertFalse(released.saveFrameEnabled)
         assertFalse(released.playEnabled)
-        assertFalse(released.stopPlaybackEnabled)
         assertFalse(released.mediaSelectionEnabled)
         assertFalse(released.keepScreenOn)
         assertNull(released.errorText)

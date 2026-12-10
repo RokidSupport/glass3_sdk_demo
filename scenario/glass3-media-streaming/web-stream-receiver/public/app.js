@@ -5,6 +5,7 @@ import {
   stateLabel,
 } from './receiver-state.js';
 import { attachRemoteTrack } from './remote-media.js';
+import { connectionQrSource } from './connection-qr.js';
 
 const roomId = 'default';
 const elements = {
@@ -16,6 +17,9 @@ const elements = {
   status: document.querySelector('#statusBadge'),
   pageAddress: document.querySelector('#pageAddress'),
   signalingAddress: document.querySelector('#signalingAddress'),
+  qr: document.querySelector('#connectionQr'),
+  qrHint: document.querySelector('#connectionQrHint'),
+  qrPanel: document.querySelector('#connectionQrPanel'),
   video: document.querySelector('#remoteVideo'),
   placeholder: document.querySelector('#videoPlaceholder'),
   error: document.querySelector('#errorMessage'),
@@ -45,6 +49,17 @@ const websocketProtocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
 const signalingUrl = `${websocketProtocol}//${location.host}/ws`;
 elements.pageAddress.textContent = `${location.protocol}//${location.host}/`;
 elements.signalingAddress.textContent = signalingUrl;
+const qrSource = connectionQrSource(signalingUrl);
+if (qrSource) {
+  elements.qr.addEventListener('error', () => {
+    elements.qr.hidden = true;
+    elements.qrHint.textContent = '二维码加载失败，请刷新页面。';
+  });
+  elements.qr.hidden = false;
+  elements.qr.src = qrSource;
+} else {
+  elements.qrHint.textContent = '请用电脑的局域网 IP 打开本页，再扫描连接二维码。';
+}
 
 function appendLog(message) {
   const row = document.createElement('li');
@@ -60,6 +75,7 @@ function dispatch(event) {
   elements.error.hidden = !state.error;
   elements.error.textContent = state.error;
   elements.start.disabled = !['idle', 'error'].includes(state.phase);
+  elements.qrPanel.hidden = ['streaming', 'video', 'audio'].includes(state.phase);
   elements.disconnect.disabled = ['idle', 'error'].includes(state.phase);
 }
 

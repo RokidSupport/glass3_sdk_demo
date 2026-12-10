@@ -8,13 +8,21 @@ This project delivers raw NV21 camera frames and raw PCM microphone frames from 
 
 | Goal | Approach | Start here |
 | --- | --- | --- |
-| Run the demo | Install the glasses app and start the PC receiver to view live video and hear audio in a browser; no integration code is required | [Getting started](docs/getting-started.md) |
+| Run the demo | Start the PC receiver, scan its connection QR code with the glasses, and confirm to start streaming | [Getting started](docs/getting-started.md) |
 | Access raw audio/video only | Use `GlassMediaCapture` to receive NV21 video and PCM audio for your own algorithms, encoders, or transport | [Raw media capture integration](docs/media-capture-integration.md) |
 | Integrate the complete stream into an app | Use `GlassMediaStreamer` to reuse capture, signaling, and WebRTC transport to a browser | [Full streaming integration](docs/webrtc-streaming.md) |
 
 The last two options have separate code entry points. Raw capture does not require a PC service. To integrate into your Android project, first copy and register the components as described in [Source integration](docs/source-integration.md), then copy the appropriate Kotlin or Java activity.
 
 The detailed guides linked from this README are currently in Chinese.
+
+## Connect with a QR code
+
+1. Open the receiver page using the PC's LAN IP address and select **开始接收** (Start receiving).
+2. On the glasses, open **音视频传输** (Media streaming), select **扫一扫** (Scan), and aim at the QR code on the page.
+3. Confirm the receiver and media mode, then select **开始传输** (Start streaming). Select **开启声音** (Enable audio) in the browser after the audio track arrives.
+
+The glasses UI follows the [Glass 3 × Rvis design guidelines](https://rvis-design.rokid.com/). Swipe on the temple to move focus, and tap to confirm. When device offline voice commands are available, say “扫一扫” (Scan), “开始传输” (Start streaming), or “停止传输” (Stop streaming). The glasses remember the last receiver that successfully streamed. Scan again to switch receivers.
 
 ## Data flow
 

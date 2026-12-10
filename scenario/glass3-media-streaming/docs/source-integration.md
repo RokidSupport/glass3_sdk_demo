@@ -100,12 +100,16 @@ android {
 
 合并对应的完整应用配置：[只取流 Manifest](../verification/source-consumer/capture-app/src/main/AndroidManifest.xml)、[浏览器传输 Manifest](../verification/source-consumer/streaming-app/src/main/AndroidManifest.xml)。保留自己原有的 application 和启动页，只注册需要的 Activity。传输示例的明文网络设置仅用于局域网调试，公网应使用 HTTPS/WSS。
 
+如果还需要 Demo 的扫码界面，在 App 层复用 [pairing 包](../android/glass-stream-sender/src/main/java/com/rokid/glass/mediastream/sender/pairing/) 和 [取景布局](../android/glass-stream-sender/src/main/res/layout/panel_receiver_scan.xml)，并带上布局引用的主题、字符串和取景框资源。扫码使用 Rokid Scanner 和 ML Kit，依赖坐标见 [sender 工程](../android/glass-stream-sender/build.gradle)。相机权限与前后台处理可参考 [StreamingActivity](../android/glass-stream-sender/src/main/java/com/rokid/glass/mediastream/sender/streaming/StreamingActivity.kt)。
+
+二维码载荷是完整的 `ws://` 或 `wss://` 地址。关闭取景后，在用户确认时把地址作为 `StreamingOptions.serverUrl` 传给 `GlassMediaStreamer`，默认房间为 `default`。Web 端用 [connection-qr.js](../web-stream-receiver/public/connection-qr.js) 把当前信令地址传给本地 Node.js 服务并取得二维码 PNG。
+
 ## 5. 编译与验证
 
 在自己的工程运行 `./gradlew :app:assembleDebug`，安装到 Glass3，再打开复制的页面。
 
 - 只取流：点击开始，NV21 和 PCM 信息分别持续变化；停止后回到空闲，再次开始能恢复。
-- 浏览器传输：先按 [上手运行](getting-started.md) 启动接收端；PC 点击“开始接收”，再在眼镜输入 PC 页面显示的信令地址并开始传输。
+- 浏览器传输：先按 [上手运行](getting-started.md) 启动接收端；PC 点击“开始接收”，将 PC 页面显示的信令地址传入集成示例的 `serverUrl`，再开始传输。直接运行本仓库 Demo 时可使用扫码入口。
 - 失败时按页面错误码查 [错误对照](troubleshooting.md)，不要把没有抛异常或连接成功等同于已收到媒体。
 
 本项目用 `sh scripts/verify-source-consumer.sh` 自动复制组件到独立临时工程，分别编译只取流和传输应用的 Kotlin / Java 页面，并验证只取流应用不依赖 WebRTC。该检查验证源码接入和示例编译，不代替客户设备上的实际采集与播放测试。

@@ -124,6 +124,14 @@ internal class PcmRingBuffer(
         )
     }
 
+    /** Drop stale PCM before the first send slot while retaining a small lead for jitter. */
+    fun trimTo(maxBytes: Int) = lock.withLock {
+        require(maxBytes >= 0 && maxBytes % PCM16_SAMPLE_BYTES == 0)
+        val excess = (size - maxBytes).coerceAtLeast(0)
+        discardBufferedBytes(excess)
+        droppedBytes += excess
+    }
+
     fun clear() = lock.withLock {
         head = 0
         size = 0

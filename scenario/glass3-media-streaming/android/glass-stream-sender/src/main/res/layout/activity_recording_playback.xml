@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:paddingHorizontal="32dp">
+
+    <TextView
+        android:id="@+id/playbackTitle"
+        style="@style/GlassTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite"
+        android:text="@string/playback_preparing" />
+
+    <ProgressBar
+        android:id="@+id/playbackProgress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="8dp"
+        android:layout_marginTop="16dp"
+        android:contentDescription="@string/playback_progress"
+        android:indeterminateOnly="false"
+        android:progressDrawable="@drawable/recording_progress" />
+
+    <TextView
+        android:id="@+id/playbackTime"
+        style="@style/GlassHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:fontFeatureSettings="tnum" />
+
+    <TextView
+        android:id="@+id/playbackError"
+        style="@style/GlassHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/playback_error_message"
+        android:visibility="gone" />
+
+    <Button
+        android:id="@+id/stopPlaybackButton"
+        style="@style/GlassAction"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
+        android:text="@string/stop_playback" />
+
+</LinearLayout>

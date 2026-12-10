@@ -63,6 +63,10 @@ dependencies {
     implementation project(':glass3-media-capture')
     implementation project(':glass3-media-streaming')
 
+    implementation 'com.rokid.security:glass3.open.sdk:2.2.0-E'
+    implementation 'com.rokid.security.glass3.qrcode:scanner:1.0.6'
+    implementation 'com.google.mlkit:barcode-scanning:17.3.0'
+
     implementation 'androidx.core:core-ktx:1.9.0'
     implementation 'androidx.appcompat:appcompat:1.7.1'
     implementation 'androidx.constraintlayout:constraintlayout:2.2.1'

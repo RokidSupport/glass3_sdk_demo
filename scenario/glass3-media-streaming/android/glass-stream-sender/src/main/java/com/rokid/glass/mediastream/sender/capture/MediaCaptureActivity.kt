@@ -1,14 +1,18 @@
 package com.rokid.glass.mediastream.sender.capture
 
-import android.media.AudioAttributes
-import android.media.MediaPlayer
+import android.content.Intent
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.KeyEvent
 import android.view.View
-import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.ViewCompat
+import androidx.core.view.isVisible
 import com.rokid.glass.mediastream.capture.AudioFrameListener
 import com.rokid.glass.mediastream.capture.CaptureOptions
 import com.rokid.glass.mediastream.capture.CaptureState
@@ -20,8 +24,10 @@ import com.rokid.glass.mediastream.capture.MediaFailure
 import com.rokid.glass.mediastream.capture.MediaFailureCatalog
 import com.rokid.glass.mediastream.capture.PcmFrame
 import com.rokid.glass.mediastream.capture.VideoFrameListener
+import com.rokid.glass.mediastream.sender.R
 import com.rokid.glass.mediastream.sender.databinding.ActivityMediaCaptureBinding
 import com.rokid.glass.mediastream.sender.permission.MediaPermissionCoordinator
+import com.rokid.glass.mediastream.sender.ui.GlassControlsActivity
 import java.io.File
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.RejectedExecutionException
@@ -60,10 +66,22 @@ internal fun captureCleanupFailure(error: Throwable): MediaFailure =
  * PCM 录成标准 WAV 后在停止采集时播放。SDK 帧不会跨越回调生命周期：只有用户请求截图时
  * 才在回调内复制一次 NV21；PCM 录音也只向有界队列提交副本，所有磁盘操作都在后台完成。
  */
-class MediaCaptureActivity : AppCompatActivity() {
+class MediaCaptureActivity : GlassControlsActivity() {
     private lateinit var binding: ActivityMediaCaptureBinding
+    private lateinit var captureControls: List<View>
+    private var pendingConfirm: Pair<Int, View>? = null
+    private var captureActionHint = ""
+    private var informationReturnFocus: View? = null
+    private val closeInformationOnBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = closeInformation()
+    }
+    private lateinit var picturesDirectory: String
+    private lateinit var musicDirectory: String
     private lateinit var capture: GlassMediaCapture
     private lateinit var permissionCoordinator: MediaPermissionCoordinator
+    private lateinit var launchPlayback: ActivityResultLauncher<Intent>
+    private var permissionRequest: Any? = null
+    private var recordingOwnsCapture = false
 
     private val screenModel = MediaCaptureScreenModel()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -88,7 +106,6 @@ class MediaCaptureActivity : AppCompatActivity() {
     @Volatile
     private var audioSelected = true
 
-    private var mediaPlayer: MediaPlayer? = null
     private var wavFile: File? = null
     private var jpegFile: File? = null
     private var localMessage: String? = null
@@ -105,7 +122,7 @@ class MediaCaptureActivity : AppCompatActivity() {
         override fun run() {
             metricRefreshScheduled = false
             if (destroyed || !::capture.isInitialized) return
-            currentStatus = try {
+            val status = try {
                 capture.currentStatus()
             } catch (error: Throwable) {
                 Log.e(LOG_TAG, "读取媒体采集统计失败", error)
@@ -113,29 +130,128 @@ class MediaCaptureActivity : AppCompatActivity() {
                 renderCurrentState()
                 return
             }
-            renderCurrentState()
-            if (currentStatus.state == CaptureState.CAPTURING) scheduleMetricRefresh()
+            updateCaptureStatus(status)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMediaCaptureBinding.inflate(layoutInflater)
+        captureControls = listOf(
+            binding.videoEnabled,
+            binding.audioEnabled,
+            binding.startButton,
+            binding.stopButton,
+            binding.saveFrameButton,
+            binding.startRecordingButton,
+            binding.stopRecordingButton,
+            binding.playRecordingButton,
+            binding.savedPathsButton,
+            binding.captureDetailsButton,
+        )
+        captureControls.forEach { control ->
+            control.setOnFocusChangeListener { view, hasFocus ->
+                if (hasFocus) renderActionHint(view)
+            }
+        }
+        binding.captureOverview.isFocusable = false
+        binding.informationScroll.isFocusable = false
         setContentView(binding.root)
+        picturesDirectory = externalDirectoryPath(Environment.DIRECTORY_PICTURES)
+        musicDirectory = externalDirectoryPath(Environment.DIRECTORY_MUSIC)
+        onBackPressedDispatcher.addCallback(this, closeInformationOnBack)
 
         capture = GlassMediaCapture.create(applicationContext)
         permissionCoordinator = MediaPermissionCoordinator.register(this)
-        binding.startButton.setOnClickListener { requestPermissionsAndStart() }
-        binding.stopButton.setOnClickListener { stopCapture() }
-        binding.saveFrameButton.setOnClickListener { requestSnapshot() }
-        binding.startRecordingButton.setOnClickListener { startRecording() }
-        binding.stopRecordingButton.setOnClickListener { stopRecording() }
-        binding.playRecordingButton.setOnClickListener { playRecording() }
-        binding.stopPlaybackButton.setOnClickListener { stopPlayback() }
+        launchPlayback = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            playbackState.set(when {
+                result.resultCode == RecordingPlaybackActivity.RESULT_FAILED -> PlaybackState.ERROR
+                wavFile?.isFile == true -> PlaybackState.READY
+                else -> PlaybackState.UNAVAILABLE
+            })
+            if (playbackState.get() == PlaybackState.ERROR) {
+                localMessage = getString(R.string.playback_error_message)
+            }
+            renderCurrentState()
+        }
+        binding.startButton.onCaptureClick { requestPermissionsAndStart() }
+        binding.stopButton.onCaptureClick { stopCapture() }
+        binding.saveFrameButton.onCaptureClick { requestSnapshot() }
+        binding.startRecordingButton.onCaptureClick { requestRecording() }
+        binding.stopRecordingButton.onCaptureClick { stopRecording() }
+        binding.playRecordingButton.onCaptureClick { playRecording() }
+        binding.savedPathsButton.setOnClickListener { showInformation(showPaths = true, source = it) }
+        binding.captureDetailsButton.setOnClickListener { showInformation(showPaths = false, source = it) }
+        binding.returnToCaptureButton.setOnClickListener { closeInformation() }
 
         renderCurrentState()
         binding.videoEnabled.requestFocus()
     }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val step = when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+            KeyEvent.KEYCODE_DPAD_LEFT -> -1
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER -> return confirmControl(event)
+            // Glass3 can emit DPAD_DOWN after DPAD_RIGHT in the same swipe.
+            // Consume vertical keys so they cannot click or move focus a second time.
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> return true
+            else -> return super.dispatchKeyEvent(event)
+        }
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            pendingConfirm = null
+            if (closeInformationOnBack.isEnabled) {
+                val scroll = binding.informationScroll
+                val overlap = (24 * resources.displayMetrics.density).toInt()
+                scroll.scrollBy(0, step * (scroll.height - overlap).coerceAtLeast(1))
+            } else {
+                moveCaptureFocus(currentFocus, step)
+            }
+        }
+        return true
+    }
+
+    private fun confirmControl(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            pendingConfirm = currentFocus
+                ?.takeIf { (it in captureControls || it === binding.returnToCaptureButton) && it.isClickable }
+                ?.let { event.keyCode to it }
+        } else if (event.action == KeyEvent.ACTION_UP) {
+            val pressed = pendingConfirm
+            if (pressed?.first == event.keyCode) {
+                pendingConfirm = null
+                val target = pressed.second
+                if (!event.isCanceled && target === currentFocus && target.isClickable) {
+                    target.performClick()
+                }
+            }
+        }
+        return true
+    }
+
+    private fun showInformation(showPaths: Boolean, source: View) {
+        informationReturnFocus = source
+        closeInformationOnBack.isEnabled = true
+        binding.informationTitle.setText(if (showPaths) R.string.capture_saved_paths else R.string.capture_details)
+        binding.savedPathsPanel.isVisible = showPaths
+        binding.captureDetailsPanel.isVisible = !showPaths
+        binding.captureOverview.isVisible = false
+        binding.captureInformation.isVisible = true
+        binding.informationScroll.scrollTo(0, 0)
+        binding.returnToCaptureButton.requestFocus()
+    }
+
+    private fun closeInformation() {
+        closeInformationOnBack.isEnabled = false
+        binding.captureInformation.isVisible = false
+        binding.captureOverview.isVisible = true
+        informationReturnFocus?.requestFocus()
+        informationReturnFocus = null
+    }
+
+    private fun externalDirectoryPath(type: String): String =
+        getExternalFilesDir(type)?.absolutePath ?: getString(R.string.capture_path_unavailable)
 
     override fun onStart() {
         super.onStart()
@@ -144,6 +260,7 @@ class MediaCaptureActivity : AppCompatActivity() {
 
     override fun onStop() {
         foreground = false
+        pendingConfirm = null
         stopCapture()
         super.onStop()
     }
@@ -153,7 +270,6 @@ class MediaCaptureActivity : AppCompatActivity() {
         foreground = false
         captureCallbacks.invalidate()
         cancelMetricRefresh()
-        releasePlayer(nextState = PlaybackState.UNAVAILABLE, render = false)
         activeRecorder.getAndSet(null)?.let(::finalizeRecorderAfterDestroy)
         if (::capture.isInitialized) {
             runCaptureCleanup(
@@ -176,31 +292,70 @@ class MediaCaptureActivity : AppCompatActivity() {
             showInputError("请至少选择视频或音频中的一项")
             return
         }
+        requestCapture(requestedVideo, requestedAudio)
+    }
+
+    private fun requestRecording() {
+        when (currentStatus.state) {
+            CaptureState.IDLE, CaptureState.ERROR ->
+                requestCapture(requestedVideo = false, requestedAudio = true, recordingOnly = true)
+            CaptureState.CAPTURING -> {
+                val format = actualPcmFormat.get()
+                if (format != null) startRecording(format)
+                else showInputError("尚未收到有效 PCM 格式，请等待音频首帧")
+            }
+            else -> Unit
+        }
+    }
+
+    private fun requestCapture(
+        requestedVideo: Boolean,
+        requestedAudio: Boolean,
+        recordingOnly: Boolean = false,
+    ) {
+        if (!foreground || destroyed || permissionRequest != null) return
+        cancelMetricRefresh()
+        captureCallbacks.invalidate()
+        val request = Any()
+        permissionRequest = request
+        if (recordingOnly) {
+            recordingOwnsCapture = true
+            recordingState.set(RecordingState.PREPARING)
+        }
+        localMessage = null
+        renderCurrentState()
+
+        fun finish(granted: Boolean) {
+            if (permissionRequest !== request || !foreground || destroyed) return
+            permissionRequest = null
+            if (granted) {
+                startCapture(requestedVideo, requestedAudio)
+            } else {
+                updateCaptureStatus(CaptureStatus(
+                    CaptureState.ERROR,
+                    failure = MediaFailureCatalog.forCode(MediaErrorCode.PERMISSION_REQUIRED),
+                ))
+            }
+        }
+
         val accepted = try {
             permissionCoordinator.request(
                 videoEnabled = requestedVideo,
                 audioEnabled = requestedAudio,
-                onGranted = { startCapture(requestedVideo, requestedAudio) },
-                onDenied = {
-                    postCaptureStatus(
-                        generation = captureCallbacks.current(),
-                        status = CaptureStatus(
-                            CaptureState.ERROR,
-                            failure = MediaFailureCatalog.forCode(MediaErrorCode.PERMISSION_REQUIRED),
-                        ),
-                    )
-                },
+                onGranted = { finish(true) },
+                onDenied = { finish(false) },
             )
-        } catch (error: Throwable) {
+        } catch (error: RuntimeException) {
             Log.e(LOG_TAG, "请求媒体权限失败", error)
-            currentStatus = CaptureStatus(
-                CaptureState.ERROR,
-                failure = MediaFailureCatalog.forCode(MediaErrorCode.PERMISSION_REQUIRED),
-            )
-            renderCurrentState()
+            finish(false)
             return
         }
-        if (!accepted) showInputError("权限请求正在处理中，请完成授权后再操作")
+        if (!accepted) {
+            permissionRequest = null
+            recordingOwnsCapture = false
+            cancelPendingRecording()
+            showInputError("权限请求正在处理中，请完成授权后再操作")
+        }
     }
 
     private fun startCapture(requestedVideo: Boolean, requestedAudio: Boolean) {
@@ -236,7 +391,9 @@ class MediaCaptureActivity : AppCompatActivity() {
         val audioListener = AudioFrameListener { frame ->
             if (destroyed || !captureCallbacks.acceptsFrame(generation)) return@AudioFrameListener
             latestDbfs.set(AudioLevelMeter.dbfs(frame.data))
-            actualPcmFormat.compareAndSet(null, frame.toPcmFormatOrNull())
+            if (actualPcmFormat.get() == null) {
+                actualPcmFormat.compareAndSet(null, frame.toPcmFormatOrNull())
+            }
 
             val recorder = activeRecorder.get() ?: return@AudioFrameListener
             if (!recorder.append(frame) && activeRecorder.compareAndSet(recorder, null)) {
@@ -263,11 +420,14 @@ class MediaCaptureActivity : AppCompatActivity() {
                 CaptureStatus(CaptureState.ERROR)
             }
             localMessage = "启动媒体采集失败，请查看 Logcat 中的 $LOG_TAG 日志"
-            renderCurrentState()
+            if (recordingOwnsCapture) stopCapture() else renderCurrentState()
         }
     }
 
     private fun stopCapture() {
+        permissionRequest = null
+        recordingOwnsCapture = false
+        cancelPendingRecording()
         cancelMetricRefresh()
         captureCallbacks.stop()
         snapshotState.updateAndGet { state ->
@@ -277,11 +437,7 @@ class MediaCaptureActivity : AppCompatActivity() {
                 state
             }
         }
-        stopPlayback()
-        activeRecorder.getAndSet(null)?.let { recorder ->
-            recordingState.set(RecordingState.FINALIZING)
-            finalizeRecorder(recorder)
-        }
+        finishActiveRecording()
         if (!::capture.isInitialized) return
 
         val stopAccepted = runCaptureCleanup(
@@ -347,13 +503,7 @@ class MediaCaptureActivity : AppCompatActivity() {
         }
     }
 
-    private fun startRecording() {
-        val format = actualPcmFormat.get()
-        if (format == null) {
-            localMessage = "尚未收到有效 PCM 格式，请等待音频首帧"
-            renderCurrentState()
-            return
-        }
+    private fun startRecording(format: PcmFormat) {
         if (activeRecorder.get() != null) return
 
         val output = try {
@@ -364,7 +514,7 @@ class MediaCaptureActivity : AppCompatActivity() {
             playbackState.set(PlaybackState.UNAVAILABLE)
             wavFile = null
             localMessage = "无法创建应用专属录音文件"
-            renderCurrentState()
+            if (recordingOwnsCapture) stopCapture() else renderCurrentState()
             return
         }
         val recorder = WavRecorder()
@@ -378,18 +528,14 @@ class MediaCaptureActivity : AppCompatActivity() {
             playbackState.set(PlaybackState.UNAVAILABLE)
             wavFile = null
             localMessage = "启动 PCM 录音失败"
-            renderCurrentState()
+            if (recordingOwnsCapture) stopCapture() else renderCurrentState()
             return
         }
 
-        if (!activeRecorder.compareAndSet(null, recorder)) {
-            runCatching { recorder.close() }
-            output.delete()
-            return
-        }
         wavFile = null
         recordingState.set(RecordingState.RECORDING)
         playbackState.set(PlaybackState.UNAVAILABLE)
+        activeRecorder.set(recorder)
         localMessage = null
         Log.i(
             LOG_TAG,
@@ -400,9 +546,22 @@ class MediaCaptureActivity : AppCompatActivity() {
     }
 
     private fun stopRecording() {
+        if (recordingOwnsCapture) {
+            stopCapture()
+        } else {
+            finishActiveRecording()
+            renderCurrentState()
+        }
+    }
+
+    private fun cancelPendingRecording() {
+        val previous = if (wavFile == null) RecordingState.IDLE else RecordingState.READY
+        recordingState.compareAndSet(RecordingState.PREPARING, previous)
+    }
+
+    private fun finishActiveRecording() {
         val recorder = activeRecorder.getAndSet(null) ?: return
         recordingState.set(RecordingState.FINALIZING)
-        renderCurrentState()
         finalizeRecorder(recorder)
     }
 
@@ -432,10 +591,14 @@ class MediaCaptureActivity : AppCompatActivity() {
                         wavFile = output
                         recordingState.set(RecordingState.READY)
                         playbackState.set(PlaybackState.READY)
-                        localMessage = "WAV 已保存，停止采集后可以播放"
+                        localMessage = if (currentStatus.state == CaptureState.CAPTURING) {
+                            "WAV 已保存，停止采集后可以播放"
+                        } else {
+                            "WAV 已保存"
+                        }
                         Log.i(LOG_TAG, "WAV 录音已完成：${output.absolutePath} (${output.length()} bytes)")
                     }
-                    renderCurrentState()
+                    if (recordingOwnsCapture) stopCapture() else renderCurrentState()
                 }
             }
         } catch (error: RejectedExecutionException) {
@@ -445,7 +608,7 @@ class MediaCaptureActivity : AppCompatActivity() {
             playbackState.set(PlaybackState.UNAVAILABLE)
             wavFile = null
             localMessage = failureMessage
-            renderCurrentState()
+            if (recordingOwnsCapture) stopCapture() else renderCurrentState()
         }
     }
 
@@ -468,84 +631,46 @@ class MediaCaptureActivity : AppCompatActivity() {
             renderCurrentState()
             return
         }
-        releasePlayer(nextState = PlaybackState.READY, render = false)
-
-        val player = MediaPlayer()
-        mediaPlayer = player
         playbackState.set(PlaybackState.PLAYING)
         localMessage = null
         renderCurrentState()
         try {
-            player.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build(),
-            )
-            player.setDataSource(file.absolutePath)
-            player.setOnPreparedListener { prepared ->
-                if (destroyed || mediaPlayer !== prepared) {
-                    prepared.release()
-                } else {
-                    prepared.start()
-                    Log.i(LOG_TAG, "WAV 播放已开始：${file.absolutePath}")
-                }
-            }
-            player.setOnCompletionListener { completed ->
-                if (mediaPlayer === completed) {
-                    Log.i(LOG_TAG, "WAV 播放已完成：${file.absolutePath}")
-                    releasePlayer(nextState = PlaybackState.READY)
-                } else {
-                    completed.release()
-                }
-            }
-            player.setOnErrorListener { failed, what, extra ->
-                Log.e(LOG_TAG, "WAV 播放失败：what=$what extra=$extra")
-                if (mediaPlayer === failed) {
-                    localMessage = "WAV 播放失败，请重新录制后再试"
-                    releasePlayer(nextState = PlaybackState.ERROR)
-                } else {
-                    failed.release()
-                }
-                true
-            }
-            player.prepareAsync()
-        } catch (error: Throwable) {
-            Log.e(LOG_TAG, "准备 WAV 播放失败", error)
-            localMessage = "无法打开 WAV 录音文件"
-            releasePlayer(nextState = PlaybackState.ERROR)
+            launchPlayback.launch(RecordingPlaybackActivity.intent(this, file))
+        } catch (error: RuntimeException) {
+            Log.e(LOG_TAG, "无法打开录音播放页", error)
+            playbackState.set(PlaybackState.ERROR)
+            localMessage = getString(R.string.playback_error_message)
+            renderCurrentState()
         }
-    }
-
-    private fun stopPlayback() {
-        if (mediaPlayer != null || playbackState.get() == PlaybackState.PLAYING) {
-            releasePlayer(
-                nextState = if (wavFile?.isFile == true) PlaybackState.READY else PlaybackState.UNAVAILABLE,
-            )
-        }
-    }
-
-    private fun releasePlayer(nextState: PlaybackState, render: Boolean = true) {
-        val player = mediaPlayer
-        mediaPlayer = null
-        if (player != null) {
-            runCatching { player.setOnPreparedListener(null) }
-            runCatching { player.setOnCompletionListener(null) }
-            runCatching { player.setOnErrorListener(null) }
-            runCatching { player.stop() }
-            runCatching { player.release() }
-        }
-        playbackState.set(nextState)
-        if (render && !destroyed && ::binding.isInitialized) renderCurrentState()
     }
 
     private fun postCaptureStatus(generation: Long, status: CaptureStatus) {
         runOnUiThread {
             if (destroyed || !captureCallbacks.acceptsStatus(generation, status.state)) return@runOnUiThread
-            currentStatus = status
-            renderCurrentState()
-            if (status.state == CaptureState.CAPTURING) scheduleMetricRefresh()
+            updateCaptureStatus(status)
         }
+    }
+
+    private fun updateCaptureStatus(status: CaptureStatus) {
+        currentStatus = status
+        if (recordingOwnsCapture) {
+            when (status.state) {
+                CaptureState.CAPTURING -> if (recordingState.get() == RecordingState.PREPARING) {
+                    actualPcmFormat.get()?.let(::startRecording)
+                }
+                CaptureState.IDLE, CaptureState.ERROR, CaptureState.RELEASED -> {
+                    recordingOwnsCapture = false
+                    cancelPendingRecording()
+                    finishActiveRecording()
+                }
+                else -> Unit
+            }
+        }
+        renderCurrentState()
+        if (status.state == CaptureState.PREPARING && currentFocus === binding.startButton) {
+            binding.stopButton.requestFocus()
+        }
+        if (currentStatus.state == CaptureState.CAPTURING) scheduleMetricRefresh()
     }
 
     private fun renderCurrentState() {
@@ -558,6 +683,7 @@ class MediaCaptureActivity : AppCompatActivity() {
         val viewState = screenModel.render(
             MediaCaptureScreenInput(
                 status = currentStatus,
+                permissionPending = permissionRequest != null,
                 videoSelected = videoSelected,
                 audioSelected = audioSelected,
                 hasVideoFrame = hasVideoFrame.get(),
@@ -571,48 +697,105 @@ class MediaCaptureActivity : AppCompatActivity() {
             ),
         )
 
+        val focusedBeforeRender = currentFocus
+        val focusedWasEnabled = focusedBeforeRender?.isClickable == true
         binding.statusTitle.text = viewState.title
-        binding.actionHint.text = viewState.actionHint
+        captureActionHint = if (viewState.errorText != null) {
+            getString(R.string.capture_details_error_hint)
+        } else {
+            viewState.actionHint
+        }
         binding.videoMetrics.text = viewState.videoMetricsText
         binding.audioMetrics.text = viewState.audioMetricsText
         binding.recordingStatus.text = viewState.recordingStatusText
         binding.snapshotStatus.text = viewState.snapshotStatusText
         binding.playbackStatus.text = viewState.playbackStatusText
-        binding.wavPath.setOptionalText(viewState.wavPathText?.let { "WAV：$it" })
-        binding.jpegPath.setOptionalText(viewState.jpegPathText?.let { "JPEG：$it" })
+        binding.wavPath.setOptionalText(getString(R.string.capture_wav_path, viewState.wavPathText ?: musicDirectory))
+        binding.jpegPath.setOptionalText(getString(R.string.capture_jpeg_path, viewState.jpegPathText ?: picturesDirectory))
+        val savedLocations = buildList {
+            if (viewState.jpegPathText != null) add(getString(R.string.capture_saved_jpeg_location))
+            if (viewState.wavPathText != null) add(getString(R.string.capture_saved_wav_location))
+        }
+        binding.savedLocations.setOptionalText(savedLocations.joinToString("\n"))
         binding.localFileMessage.setOptionalText(viewState.localFileMessageText)
         binding.errorStatus.setOptionalText(viewState.errorText)
-        binding.startButton.isEnabled = viewState.startEnabled
-        binding.stopButton.isEnabled = viewState.stopEnabled
-        binding.videoEnabled.isEnabled = viewState.mediaSelectionEnabled
-        binding.audioEnabled.isEnabled = viewState.mediaSelectionEnabled
-        binding.startRecordingButton.isEnabled = viewState.recordEnabled
-        binding.stopRecordingButton.isEnabled = viewState.stopRecordingEnabled
-        binding.saveFrameButton.isEnabled = viewState.saveFrameEnabled
-        binding.playRecordingButton.isEnabled = viewState.playEnabled
-        binding.stopPlaybackButton.isEnabled = viewState.stopPlaybackEnabled
+        binding.startButton.setActionAvailable(viewState.startEnabled)
+        binding.stopButton.setActionAvailable(viewState.stopEnabled)
+        binding.videoEnabled.setActionAvailable(viewState.mediaSelectionEnabled)
+        binding.audioEnabled.setActionAvailable(viewState.mediaSelectionEnabled)
+        binding.startRecordingButton.setActionAvailable(viewState.recordEnabled)
+        binding.stopRecordingButton.setActionAvailable(viewState.stopRecordingEnabled)
+        binding.saveFrameButton.setActionAvailable(viewState.saveFrameEnabled)
+        binding.playRecordingButton.setActionAvailable(viewState.playEnabled)
         binding.root.keepScreenOn = viewState.keepScreenOn
-        ensureUsableFocus()
+        // 用户可以停留在暂不可用的按钮上查看提示。只有当前操作刚变为不可用时才自动交接焦点。
+        if (focusedBeforeRender == null ||
+            (focusedBeforeRender in captureControls && focusedWasEnabled && !focusedBeforeRender.isClickable)
+        ) {
+            moveCaptureFocus(focusedBeforeRender, step = 1, enabledOnly = true)
+        }
+        renderActionHint(currentFocus)
     }
 
-    /**
-     * 眼镜主要依靠方向键操作。按钮执行后经常立刻变为不可用，如果仍保留在旧焦点上，用户会
-     * 感觉后续按键“没有反应”。仅在当前焦点为空或已禁用时，才转移到本阶段最重要的可用操作。
-     */
-    private fun ensureUsableFocus() {
-        val focusedView = currentFocus
-        if (focusedView != null && focusedView.isEnabled) return
-        sequenceOf(
-            binding.stopRecordingButton,
-            binding.stopPlaybackButton,
-            binding.playRecordingButton,
-            binding.stopButton,
-            binding.saveFrameButton,
-            binding.startRecordingButton,
-            binding.startButton,
-            binding.videoEnabled,
-            binding.audioEnabled,
-        ).firstOrNull { it.isEnabled && it.isFocusable }?.requestFocus()
+    // Android skips disabled views when assigning key focus. Keep every control
+    // focusable and expose its availability through clickability and appearance.
+    private fun View.setActionAvailable(available: Boolean) {
+        if (isActivated == !available && isClickable == available) return
+        isClickable = available
+        isActivated = !available
+        ViewCompat.setStateDescription(this, if (available) null else getString(R.string.capture_unavailable))
+    }
+
+    private fun View.onCaptureClick(action: () -> Unit) {
+        setOnClickListener {
+            if (isClickable) action()
+        }
+    }
+
+    private fun moveCaptureFocus(from: View?, step: Int, enabledOnly: Boolean = false) {
+        val fromIndex = captureControls.indexOf(from)
+        val startIndex = if (fromIndex == -1 && step < 0) 0 else fromIndex
+        for (offset in 1..captureControls.size) {
+            val index = Math.floorMod(startIndex + offset * step, captureControls.size)
+            val target = captureControls[index]
+            if (enabledOnly && (!target.isClickable || target === binding.savedPathsButton ||
+                    target === binding.captureDetailsButton)
+            ) continue
+            if (target.isShown && target.requestFocus()) return
+        }
+    }
+
+    private fun renderActionHint(focused: View?) {
+        val unavailable = if (focused?.isClickable == false) {
+            when (focused.id) {
+                R.id.stopButton -> R.string.capture_hint_stop
+                R.id.saveFrameButton -> R.string.capture_hint_snapshot
+                R.id.startRecordingButton -> if (currentStatus.state == CaptureState.CAPTURING && !audioSelected) {
+                    R.string.capture_hint_record_video_only
+                } else {
+                    R.string.capture_hint_record
+                }
+                R.id.stopRecordingButton -> R.string.capture_hint_stop_record
+                R.id.playRecordingButton -> R.string.capture_hint_play
+                else -> R.string.capture_hint_busy
+            }
+        } else {
+            null
+        }
+        val hint = when {
+            unavailable != null -> getString(R.string.capture_unavailable_hint, getString(unavailable))
+            focused === binding.startRecordingButton && currentStatus.state != CaptureState.CAPTURING ->
+                getString(R.string.capture_hint_record_direct)
+            focused === binding.stopRecordingButton && recordingState.get() == RecordingState.PREPARING ->
+                getString(R.string.capture_hint_cancel_record)
+            focused === binding.stopRecordingButton ->
+                getString(R.string.capture_hint_finish_record)
+            focused === binding.videoEnabled || focused === binding.audioEnabled ->
+                getString(R.string.capture_toggle_hint)
+            focused in captureControls -> getString(R.string.capture_confirm_hint, captureActionHint)
+            else -> captureActionHint
+        }
+        if (binding.actionHint.text != hint) binding.actionHint.text = hint
     }
 
     private fun showInputError(message: String) {
@@ -641,8 +824,9 @@ class MediaCaptureActivity : AppCompatActivity() {
     }.getOrNull()
 
     private fun android.widget.TextView.setOptionalText(value: String?) {
-        text = value.orEmpty()
-        visibility = if (value.isNullOrBlank()) View.GONE else View.VISIBLE
+        val updated = value.orEmpty()
+        if (text != updated) text = updated
+        isVisible = updated.isNotBlank()
     }
 
     private fun scheduleMetricRefresh() {

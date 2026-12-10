@@ -6,6 +6,7 @@ import test from 'node:test';
 import { WebSocket } from 'ws';
 
 import { createServer } from '../src/server.js';
+import { connectionQrSource } from '../public/connection-qr.js';
 
 function waitForOpen(socket) {
   return new Promise((resolve, reject) => {
@@ -105,6 +106,31 @@ test('default receiver page exposes the formal product name', async (t) => {
   assert.match(html, /id="pageAddress"/);
   assert.match(html, /id="signalingAddress"/);
   assert.doesNotMatch(html, /\bTEST\b|测试/);
+});
+
+test('receiver QR serves a local PNG for the browser signaling URL', async (t) => {
+  const server = createServer({
+    host: '127.0.0.1',
+    port: 0,
+    publicDir: new URL('../public/', import.meta.url),
+  });
+  const { port } = await server.start();
+  t.after(() => server.stop());
+
+  const signalingUrl = 'wss://[fd00::2]:8443/ws';
+  const origin = `http://127.0.0.1:${port}`;
+  const source = connectionQrSource(signalingUrl);
+  assert.equal(new URL(source, origin).searchParams.get('url'), signalingUrl);
+
+  const image = await fetch(origin + source);
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get('content-type'), 'image/png');
+  assert.equal(Buffer.from(await image.arrayBuffer()).subarray(1, 4).toString(), 'PNG');
+
+  assert.equal(connectionQrSource('ws://127.0.0.2:8080/ws'), null);
+  assert.equal(connectionQrSource('ws://localhost:8080/ws'), null);
+  const invalid = await fetch(origin + '/connection-qr.png?url=https%3A%2F%2Fexample.org%2Fws');
+  assert.equal(invalid.status, 400);
 });
 
 test('malformed and oversized WebSocket messages return bounded protocol errors', async (t) => {

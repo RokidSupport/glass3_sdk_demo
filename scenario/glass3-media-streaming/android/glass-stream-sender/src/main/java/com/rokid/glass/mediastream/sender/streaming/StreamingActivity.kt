@@ -1,190 +1,299 @@
 package com.rokid.glass.mediastream.sender.streaming
 
+import android.content.SharedPreferences
+import android.graphics.Rect
 import android.os.Bundle
 import android.util.Log
 import android.view.View
-import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.core.view.isVisible
 import com.rokid.glass.mediastream.capture.MediaErrorCode
-import com.rokid.glass.mediastream.capture.MediaFailure
 import com.rokid.glass.mediastream.capture.MediaFailureCatalog
+import com.rokid.glass.mediastream.sender.R
 import com.rokid.glass.mediastream.sender.databinding.ActivityStreamingBinding
+import com.rokid.glass.mediastream.sender.databinding.PanelReceiverScanBinding
+import com.rokid.glass.mediastream.sender.pairing.ReceiverEndpoint
+import com.rokid.glass.mediastream.sender.pairing.ReceiverQrScanner
 import com.rokid.glass.mediastream.sender.permission.MediaPermissionCoordinator
+import com.rokid.glass.mediastream.sender.ui.GlassControlsActivity
+import com.rokid.glass.mediastream.sender.ui.GlassVoiceCommands
 import com.rokid.glass.mediastream.streaming.GlassMediaStreamer
 import com.rokid.glass.mediastream.streaming.StreamingOptions
 import com.rokid.glass.mediastream.streaming.StreamingState
 import com.rokid.glass.mediastream.streaming.StreamingStatus
-import com.rokid.glass.mediastream.streaming.StreamingStatusListener
 
-/**
- * 使用 [GlassMediaStreamer] 的完整可运行页面。
- *
- * 客户在同一仓库中可以直接参考本类；复制到另一个 Android 工程时，需要先按文档引入
- * `glass3-media-streaming` 源码组件，并参考本模块的生命周期处理。
- */
-class StreamingActivity : AppCompatActivity() {
+class StreamingActivity : GlassControlsActivity() {
     private lateinit var binding: ActivityStreamingBinding
     private lateinit var streamer: GlassMediaStreamer
-    private lateinit var permissionCoordinator: MediaPermissionCoordinator
-    private val screenModel = StreamingScreenModel()
+    private lateinit var permissions: MediaPermissionCoordinator
+    private lateinit var voice: GlassVoiceCommands
+    private lateinit var preferences: SharedPreferences
+    private val model = StreamingScreenModel()
+    private var status = StreamingStatus(StreamingState.IDLE)
+    private var endpoint: ReceiverEndpoint? = null
+    private var scanner: ReceiverQrScanner? = null
+    private var permissionRequest: Any? = null
+    private var localError: String? = null
+    private var detailsOpen = false
+    private var stopped = false
+    private val scanBackCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = closeScanner()
+    }
 
-    private var destroyed = false
-    private var lastRenderedState = StreamingState.IDLE
-    private var lastAttemptOptions: StreamingOptions? = null
+    private enum class MediaMode(val label: Int, val video: Boolean, val audio: Boolean) {
+        BOTH(R.string.mode_both, true, true),
+        VIDEO(R.string.mode_video, true, false),
+        AUDIO(R.string.mode_audio, false, true),
+    }
+
+    private var mode = MediaMode.BOTH
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityStreamingBinding.inflate(layoutInflater)
+        // ScrollView makes itself focusable in its constructor. Temple keys should land on actions.
+        binding.streamPage.isFocusable = false
         setContentView(binding.root)
 
+        preferences = getSharedPreferences("media_streaming_settings", MODE_PRIVATE)
+        endpoint = ReceiverEndpoint.parse(
+            savedInstanceState?.getString(KEY_ENDPOINT)
+                ?: preferences.getString(KEY_SUCCESSFUL_SERVER_URL, null),
+        )
+        mode = MediaMode.entries[savedInstanceState?.getInt(KEY_MODE) ?: 0]
         streamer = GlassMediaStreamer.create(applicationContext)
-        permissionCoordinator = MediaPermissionCoordinator.register(this)
-        restoreSuccessfulServerUrl()
+        permissions = MediaPermissionCoordinator.register(this)
+        voice = GlassVoiceCommands(this, ::render)
+        voice.bind()
 
-        binding.startButton.setOnClickListener { startFromInputs() }
-        binding.retryButton.setOnClickListener {
-            lastAttemptOptions?.let(::requestPermissionsAndStart)
-                ?: showInputError("请先填写 PC 接收服务地址")
-        }
+        binding.scanButton.setOnClickListener { requestScan() }
+        binding.startButton.setOnClickListener { requestStreaming() }
         binding.stopButton.setOnClickListener { streamer.stop() }
+        binding.modeButton.setOnClickListener {
+            mode = MediaMode.entries[(mode.ordinal + 1) % MediaMode.entries.size]
+            render()
+        }
+        binding.detailsButton.setOnClickListener {
+            detailsOpen = !detailsOpen
+            render()
+            if (detailsOpen) {
+                binding.metricsStatus.post {
+                    val metrics = binding.metricsStatus
+                    metrics.requestRectangleOnScreen(Rect(0, 0, metrics.width, metrics.height))
+                }
+            }
+        }
+        onBackPressedDispatcher.addCallback(this, scanBackCallback)
+        render()
+    }
 
-        render(streamer.currentStatus(), null)
-        binding.signalingUrl.requestFocus()
+    override fun onStart() {
+        super.onStart()
+        stopped = false
+    }
+
+    override fun onResume() {
+        super.onResume()
+        voice.resume(listOf(
+            GlassVoiceCommands.Command("扫一扫", "sao yi sao") { clickByVoice(binding.scanButton) },
+            GlassVoiceCommands.Command("重新扫码", "chong xin sao ma") { clickByVoice(binding.scanButton) },
+            GlassVoiceCommands.Command("重试传输", "chong shi chuan shu") { clickByVoice(binding.startButton) },
+            GlassVoiceCommands.Command("开始传输", "kai shi chuan shu") { clickByVoice(binding.startButton) },
+            GlassVoiceCommands.Command("停止传输", "ting zhi chuan shu") { clickByVoice(binding.stopButton) },
+            GlassVoiceCommands.Command("取消扫码", "qu xiao sao ma") {
+                if (hasWindowFocus()) closeScanner()
+            },
+        ))
+    }
+
+    override fun onPause() {
+        voice.pause()
+        super.onPause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(KEY_ENDPOINT, endpoint?.url)
+        outState.putInt(KEY_MODE, mode.ordinal)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onStop() {
-        if (::streamer.isInitialized) streamer.stop()
+        stopped = true
+        permissionRequest = null
+        closeScanner()
+        streamer.stop()
         super.onStop()
     }
 
     override fun onDestroy() {
-        destroyed = true
-        if (::streamer.isInitialized) streamer.release()
+        streamer.release()
+        voice.close()
         super.onDestroy()
     }
 
-    private fun startFromInputs() {
-        val serverUrl = binding.signalingUrl.text.toString().trim()
-        if (serverUrl.isEmpty()) {
-            showInputError("请输入 PC 接收服务地址，例如 ws://<PC-IP>:8080/ws")
-            return
+    private fun clickByVoice(button: View) {
+        if (hasWindowFocus() && scanner == null && button.isShown && button.isEnabled) {
+            button.performClick()
         }
-        if (!binding.videoEnabled.isChecked && !binding.audioEnabled.isChecked) {
-            showInputError("请至少选择视频或音频中的一项")
-            return
-        }
-        requestPermissionsAndStart(
-            StreamingOptions(
-                serverUrl = serverUrl,
-                videoEnabled = binding.videoEnabled.isChecked,
-                audioEnabled = binding.audioEnabled.isChecked,
-            ),
+    }
+
+    private fun requestScan() = withPermissions(video = true, audio = false, ::openScanner)
+
+    private fun openScanner() {
+        val panel = PanelReceiverScanBinding.inflate(layoutInflater, binding.root, false)
+        binding.streamPage.isVisible = false
+        binding.root.addView(panel.root)
+        scanBackCallback.isEnabled = true
+        val session = ReceiverQrScanner(
+            panel,
+            onIdentified = { receiver ->
+                endpoint = receiver
+                status = streamer.currentStatus()
+                localError = null
+                closeScanner()
+                binding.startButton.requestFocus()
+            },
+            onFailure = { error ->
+                Log.w(TAG, "QR scanner failed: $error")
+                localError = getString(R.string.scan_camera_failed)
+                closeScanner()
+                binding.scanButton.requestFocus()
+            },
         )
+        scanner = session
+        panel.cancelScan.setOnClickListener { closeScanner() }
+        panel.cancelScan.requestFocus()
+        session.start()
+        render()
     }
 
-    private fun requestPermissionsAndStart(options: StreamingOptions) {
-        val accepted = try {
-            permissionCoordinator.request(
-                videoEnabled = options.videoEnabled,
-                audioEnabled = options.audioEnabled,
-                onGranted = {
-                    lastAttemptOptions = options
-                    startStreaming(options)
-                },
-                onDenied = {
-                    lastAttemptOptions = options
-                    renderLocalFailure(MediaFailureCatalog.forCode(MediaErrorCode.PERMISSION_REQUIRED))
-                },
-            )
-        } catch (error: Throwable) {
-            lastAttemptOptions = options
-            Log.e(LOG_TAG, "请求媒体权限失败", error)
-            renderLocalFailure(MediaFailureCatalog.forCode(MediaErrorCode.PERMISSION_REQUIRED))
-            return
+    private fun closeScanner() {
+        scanner?.close()
+        scanner = null
+        scanBackCallback.isEnabled = false
+        binding.streamPage.isVisible = true
+        render()
+    }
+
+    private fun requestStreaming() {
+        val receiver = endpoint ?: return
+        val options = StreamingOptions(
+            serverUrl = receiver.url,
+            videoEnabled = mode.video,
+            audioEnabled = mode.audio,
+        )
+        withPermissions(mode.video, mode.audio) {
+            try {
+                streamer.start(options) { updateStatus(it, receiver) }
+                render()
+            } catch (error: IllegalArgumentException) {
+                Log.w(TAG, "Invalid receiver address", error)
+                localError = getString(R.string.scan_invalid_code)
+                render()
+            }
         }
-        if (!accepted) showInputError("权限请求正在处理中，请完成授权后再操作")
     }
 
-    private fun startStreaming(options: StreamingOptions) {
-        val listener = StreamingStatusListener { status -> postStatus(status, options) }
+    private fun withPermissions(video: Boolean, audio: Boolean, onGranted: () -> Unit) {
+        if (stopped || isFinishing || permissionRequest != null) return
+        val request = Any()
+        permissionRequest = request
+        localError = null
+        render()
+
+        fun finish(granted: Boolean) {
+            if (permissionRequest !== request || isFinishing || isDestroyed) return
+            permissionRequest = null
+            if (granted) {
+                onGranted()
+            } else {
+                val failure = MediaFailureCatalog.forCode(MediaErrorCode.PERMISSION_REQUIRED)
+                localError = getString(R.string.permission_denied, failure.code.name)
+                render()
+            }
+        }
+
         try {
-            streamer.start(options, listener)
-        } catch (error: IllegalArgumentException) {
-            Log.e(LOG_TAG, "推流参数无效", error)
-            showInputError(error.message ?: "推流参数无效")
-        } catch (error: IllegalStateException) {
-            Log.e(LOG_TAG, "当前生命周期不能开始推流", error)
-            showInputError(error.message ?: "当前不能开始推流")
+            if (!permissions.request(video, audio, { finish(true) }, { finish(false) })) {
+                finish(false)
+            }
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Media permission request failed", error)
+            finish(false)
         }
     }
 
-    private fun postStatus(status: StreamingStatus, attemptOptions: StreamingOptions) {
-        runOnUiThread {
-            if (destroyed) return@runOnUiThread
-            render(status, attemptOptions)
+    private fun updateStatus(next: StreamingStatus, receiver: ReceiverEndpoint) = runOnUiThread {
+        if (isDestroyed || isFinishing) return@runOnUiThread
+        val changed = status.state != next.state || status.failure != next.failure
+        if (changed) {
+            next.failure?.let { Log.w(TAG, "${it.code}: ${it.technicalMessage}", it.cause) }
+            if (next.state == StreamingState.STREAMING) {
+                preferences.edit().putString(KEY_SUCCESSFUL_SERVER_URL, receiver.url).apply()
+            }
+        }
+        status = next
+        render()
+    }
+
+    private fun render() {
+        val view = model.render(status)
+        val ready = endpoint != null
+        val streaming = status.state == StreamingState.STREAMING
+        val inputs = view.inputsEnabled && permissionRequest == null
+        binding.statusTitle.text = if (status.state == StreamingState.IDLE && ready) {
+            getString(R.string.receiver_ready)
+        } else {
+            view.title
+        }
+        binding.receiverAddress.apply {
+            text = endpoint?.authority
+            isVisible = ready && view.inputsEnabled
+        }
+        binding.actionHint.text = when {
+            permissionRequest != null -> getString(R.string.permission_pending)
+            status.state == StreamingState.IDLE && ready -> getString(R.string.confirm_stream_hint)
+            streaming -> getString(R.string.sending_mode, getString(mode.label))
+            else -> view.actionHint
+        }
+        binding.errorStatus.text = localError ?: view.errorText
+        binding.errorStatus.isVisible = !binding.errorStatus.text.isNullOrBlank()
+
+        binding.startButton.isVisible = view.startEnabled && ready
+        binding.startButton.isEnabled = inputs
+        binding.startButton.setText(if (view.retryEnabled) R.string.retry_stream else R.string.start_stream)
+        binding.scanButton.isVisible = view.startEnabled
+        binding.scanButton.isEnabled = inputs
+        binding.scanButton.setText(if (ready) R.string.scan_again else R.string.scan_receiver)
+        binding.stopButton.isVisible = view.stopEnabled
+        binding.modeButton.isVisible = view.inputsEnabled && ready
+        binding.modeButton.isEnabled = inputs
+        binding.modeButton.text = getString(R.string.select_mode, getString(mode.label))
+
+        if (!streaming) detailsOpen = false
+        binding.detailsButton.isVisible = streaming
+        binding.detailsButton.setText(if (detailsOpen) R.string.hide_stream_details else R.string.show_stream_details)
+        binding.metricsStatus.isVisible = streaming && detailsOpen
+        if (binding.metricsStatus.isVisible) binding.metricsStatus.text = view.metricsText
+        val voiceHint = when {
+            view.stopEnabled -> R.string.voice_stop
+            ready && inputs -> R.string.voice_start
+            inputs -> R.string.voice_scan
+            else -> null
+        }
+        binding.voiceHint.isVisible = voiceHint != null && voice.available
+        voiceHint?.let(binding.voiceHint::setText)
+        binding.root.keepScreenOn = scanner != null || view.keepScreenOn
+        if (scanner == null && currentFocus?.let { it.isShown && it.isEnabled && it.isClickable } != true) {
+            listOf(binding.stopButton, binding.startButton, binding.scanButton)
+                .firstOrNull { it.isShown && it.isEnabled }?.requestFocus()
         }
     }
 
-    private fun render(status: StreamingStatus, attemptOptions: StreamingOptions?) {
-        status.failure?.takeIf { it.technicalMessage.isNotBlank() || it.cause != null }?.let { failure ->
-            Log.e(LOG_TAG, "${failure.code}: ${failure.technicalMessage}", failure.cause)
-        }
-        if (
-            status.state == StreamingState.STREAMING &&
-            lastRenderedState != StreamingState.STREAMING &&
-            attemptOptions != null
-        ) {
-            getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
-                .edit()
-                .putString(KEY_SUCCESSFUL_SERVER_URL, attemptOptions.serverUrl)
-                .apply()
-        }
-        lastRenderedState = status.state
-        renderViewState(screenModel.render(status))
-    }
-
-    private fun renderViewState(viewState: StreamingViewState) {
-        binding.statusTitle.text = viewState.title
-        binding.actionHint.text = viewState.actionHint
-        binding.metricsStatus.text = viewState.metricsText
-        binding.errorStatus.apply {
-            text = viewState.errorText.orEmpty()
-            visibility = if (viewState.errorText.isNullOrBlank()) View.GONE else View.VISIBLE
-        }
-        binding.startButton.isEnabled = viewState.startEnabled
-        binding.stopButton.isEnabled = viewState.stopEnabled
-        binding.retryButton.isEnabled = viewState.retryEnabled
-        binding.signalingUrl.isEnabled = viewState.inputsEnabled
-        binding.videoEnabled.isEnabled = viewState.inputsEnabled
-        binding.audioEnabled.isEnabled = viewState.inputsEnabled
-        binding.root.keepScreenOn = viewState.keepScreenOn
-    }
-
-    private fun renderLocalFailure(failure: MediaFailure) {
-        renderViewState(
-            screenModel.render(
-                StreamingStatus(
-                    state = StreamingState.ERROR,
-                    failure = failure,
-                ),
-            ),
-        )
-    }
-
-    private fun showInputError(message: String) {
-        val idle = screenModel.render(StreamingStatus(StreamingState.IDLE))
-        renderViewState(idle.copy(errorText = "INPUT_INVALID\n$message\n检查地址和媒体选择后重试"))
-    }
-
-    private fun restoreSuccessfulServerUrl() {
-        val savedUrl = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
-            .getString(KEY_SUCCESSFUL_SERVER_URL, null)
-            .orEmpty()
-        binding.signalingUrl.setText(savedUrl)
-    }
-
-    companion object {
-        private const val LOG_TAG = "GlassMediaStream"
-        private const val PREFERENCES_NAME = "media_streaming_settings"
-        private const val KEY_SUCCESSFUL_SERVER_URL = "successful_server_url"
+    private companion object {
+        const val TAG = "GlassMediaStream"
+        const val KEY_SUCCESSFUL_SERVER_URL = "successful_server_url"
+        const val KEY_ENDPOINT = "receiver_endpoint"
+        const val KEY_MODE = "media_mode"
     }
 }

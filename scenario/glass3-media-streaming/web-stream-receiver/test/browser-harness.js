@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import * as receiverState from '../public/receiver-state.js';
 import { attachRemoteTrack } from '../public/remote-media.js';
+import { connectionQrSource } from '../public/connection-qr.js';
 
 export function deferred() {
   let resolve;
@@ -79,7 +80,7 @@ export async function browserHarness() {
     addTrack(track) { this.tracks.push(track); }
   }
   const context = vm.createContext({
-    ...receiverState, attachRemoteTrack, console, Error, Map, Date,
+    ...receiverState, attachRemoteTrack, connectionQrSource, console, Error, Map, Date,
     document: {
       querySelector(selector) {
         if (!elements.has(selector)) elements.set(selector, element());

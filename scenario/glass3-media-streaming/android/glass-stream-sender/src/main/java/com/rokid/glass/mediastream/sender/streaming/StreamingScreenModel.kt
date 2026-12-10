@@ -32,17 +32,17 @@ internal class StreamingScreenModel {
             state == StreamingState.WAITING_RECEIVER &&
                 status.failure?.code == MediaErrorCode.RECEIVER_NOT_READY
         val baseHint = when (state) {
-            StreamingState.IDLE -> "输入 PC 接收服务地址，选择需要发送的视频和音频。"
-            StreamingState.PREPARING -> "正在连接 Glass 媒体服务和 PC 信令服务。"
+            StreamingState.IDLE -> "在电脑网页点击「开始接收」，再扫描连接二维码。"
+            StreamingState.PREPARING -> "正在连接电脑接收端。"
             StreamingState.WAITING_RECEIVER -> if (receiverWaiting) {
-                "PC 浏览器接收端尚未就绪，请启动接收页面；也可以保持等待。"
+                "请在 PC 网页点击「开始接收」，或保持等待。"
             } else {
-                "请在 PC 上启动浏览器接收端，本页面会继续等待。"
+                "请在 PC 网页点击「开始接收」。"
             }
-            StreamingState.NEGOTIATING -> "眼镜与 PC 浏览器正在协商音视频连接。"
+            StreamingState.NEGOTIATING -> "正在与浏览器建立 WebRTC 连接。"
             StreamingState.STREAMING -> "NV21 视频和 PCM 音频正在发送到 PC 浏览器。"
-            StreamingState.STOPPING -> "正在按顺序关闭音视频、网络和媒体资源。"
-            StreamingState.ERROR -> "资源已清理，可以修改设置后重新开始或使用重试。"
+            StreamingState.STOPPING -> "正在关闭媒体连接。"
+            StreamingState.ERROR -> "可重试传输，或扫描新的接收端。"
             StreamingState.RELEASED -> "当前页面已经释放媒体资源。"
         }
         val retryHint = status.retryAttempt.takeIf { it > 0 }

@@ -32,12 +32,17 @@ grep -Fq "implementation project(':glass3-media-streaming')" "$sender_build"
 for direct_dependency in \
   'com.google.android.material' \
   'com.squareup.okhttp3' \
-  'com.rokid.security' \
   'io.github.webrtc-sdk'; do
   if grep -Fq "implementation '$direct_dependency" "$sender_build"; then
     exit 1
   fi
 done
+
+# 发送和采集仍通过媒体组件，应用只直接使用扫码与离线语音 SDK。
+if grep -F "implementation 'com.rokid.security" "$sender_build" |
+  grep -Evq "implementation 'com[.]rokid[.]security(:glass3[.]open[.]sdk|[.]glass3[.]qrcode:scanner):"; then
+  exit 1
+fi
 
 sender_main="$repo_dir/android/glass-stream-sender/src/main"
 sender_package="$sender_main/java/com/rokid/glass/mediastream/sender"
@@ -72,8 +77,13 @@ grep -Fq 'MediaCaptureActivity' "$sender_manifest"
 grep -Fq 'Theme.GlassMediaStreaming' "$sender_manifest"
 
 if grep -ERq \
-  'com[.]rokid[.]security|GlassSdk|CameraShare|IMediaServer|livekit[.]org[.]webrtc|PeerConnection|android[.]media[.]AudioRecord|AudioRecord[(]|okhttp3' \
+  'CameraShare|IMediaServer|livekit[.]org[.]webrtc|PeerConnection|android[.]media[.]AudioRecord|AudioRecord[(]|okhttp3' \
   "$sender_package"; then
+  exit 1
+fi
+
+if grep -ERq --exclude=GlassVoiceCommands.kt --exclude=ReceiverQrScanner.kt \
+  'com[.]rokid[.]security|GlassSdk' "$sender_package"; then
   exit 1
 fi
 

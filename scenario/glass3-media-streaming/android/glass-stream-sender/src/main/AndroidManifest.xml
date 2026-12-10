@@ -21,6 +21,10 @@
         android:theme="@style/Theme.GlassMediaStreaming">
 
         <activity
+            android:name="com.rokid.glass.mediastream.sender.capture.RecordingPlaybackActivity"
+            android:exported="false" />
+
+        <activity
             android:name="com.rokid.glass.mediastream.sender.capture.MediaCaptureActivity"
             android:exported="false"
             tools:ignore="DiscouragedApi" />
@@ -28,7 +32,6 @@
         <activity
             android:name="com.rokid.glass.mediastream.sender.streaming.StreamingActivity"
             android:exported="false"
-            android:windowSoftInputMode="stateAlwaysHidden"
             tools:ignore="DiscouragedApi" />
 
         <activity

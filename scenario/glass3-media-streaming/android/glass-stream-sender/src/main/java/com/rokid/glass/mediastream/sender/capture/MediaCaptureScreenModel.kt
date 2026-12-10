@@ -9,6 +9,7 @@ import java.util.Locale
 
 internal enum class RecordingState {
     IDLE,
+    PREPARING,
     RECORDING,
     FINALIZING,
     READY,
@@ -39,6 +40,7 @@ internal enum class PlaybackState {
  */
 internal data class MediaCaptureScreenInput(
     val status: CaptureStatus,
+    val permissionPending: Boolean = false,
     val videoSelected: Boolean = false,
     val audioSelected: Boolean = false,
     val hasVideoFrame: Boolean = false,
@@ -70,7 +72,6 @@ internal data class MediaCaptureViewState(
     val stopRecordingEnabled: Boolean,
     val saveFrameEnabled: Boolean,
     val playEnabled: Boolean,
-    val stopPlaybackEnabled: Boolean,
     val keepScreenOn: Boolean,
 )
 
@@ -86,12 +87,15 @@ internal class MediaCaptureScreenModel {
         val released = captureState == CaptureState.RELEASED
         val captureRestartable = captureState == CaptureState.IDLE || captureState == CaptureState.ERROR
         val captureActive = captureState == CaptureState.PREPARING || captureState == CaptureState.CAPTURING
+        val recordingPending = input.recordingState == RecordingState.PREPARING
         val recordingActive = input.recordingState == RecordingState.RECORDING
         val recordingFinalizing = input.recordingState == RecordingState.FINALIZING
         val playbackActive = input.playbackState == PlaybackState.PLAYING
         val snapshotActive = input.snapshotState == SnapshotState.PENDING_FRAME ||
             input.snapshotState == SnapshotState.SAVING
-        val localMediaWorkActive = recordingActive || recordingFinalizing || playbackActive || snapshotActive
+        val localMediaWorkActive = recordingPending || recordingActive || recordingFinalizing ||
+            playbackActive || snapshotActive
+        val canStartCapture = captureRestartable && !localMediaWorkActive && !input.permissionPending
 
         val actualAudioFormat = input.audioSelected && input.status.audioMetrics.hasActualFormat()
         val recordingCanStart = input.recordingState in setOf(
@@ -125,31 +129,27 @@ internal class MediaCaptureScreenModel {
             localFileMessageText = input.localMessage
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() && !released },
-            startEnabled = captureRestartable && !localMediaWorkActive && !released,
+            startEnabled = canStartCapture,
             stopEnabled = captureActive && !released,
-            mediaSelectionEnabled = captureRestartable && !localMediaWorkActive && !released,
-            recordEnabled = captureState == CaptureState.CAPTURING &&
-                actualAudioFormat &&
-                recordingCanStart &&
-                !playbackActive &&
-                !snapshotActive &&
-                !released,
-            stopRecordingEnabled = recordingActive && !released,
+            mediaSelectionEnabled = canStartCapture,
+            recordEnabled = recordingCanStart && !localMediaWorkActive && !input.permissionPending &&
+                (captureRestartable || (captureState == CaptureState.CAPTURING && actualAudioFormat)),
+            stopRecordingEnabled = (recordingPending || recordingActive) && !released,
             saveFrameEnabled = captureState == CaptureState.CAPTURING &&
                 input.videoSelected &&
                 input.hasVideoFrame &&
                 snapshotCanStart &&
+                !recordingPending &&
                 !recordingActive &&
                 !recordingFinalizing &&
                 !playbackActive &&
                 !released,
-            playEnabled = captureState == CaptureState.IDLE &&
+            playEnabled = captureState == CaptureState.IDLE && !input.permissionPending &&
                 input.recordingState == RecordingState.READY &&
                 input.playbackState == PlaybackState.READY &&
                 input.wavPath.absolutePathOrNull() != null &&
                 !snapshotActive &&
                 !released,
-            stopPlaybackEnabled = playbackActive && !released,
             keepScreenOn = captureState == CaptureState.CAPTURING && !released,
         )
     }
@@ -221,6 +221,7 @@ internal class MediaCaptureScreenModel {
 
     private fun recordingStatus(state: RecordingState): String = when (state) {
         RecordingState.IDLE -> "PCM 录音：未开始"
+        RecordingState.PREPARING -> "PCM 录音：正在准备麦克风"
         RecordingState.RECORDING -> "PCM 录音中"
         RecordingState.FINALIZING -> "正在完成录音并写入 WAV 文件头"
         RecordingState.READY -> "PCM 录音：已保存"

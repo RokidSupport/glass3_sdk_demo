@@ -95,7 +95,7 @@ StreamingOptions(
 
 ## 缓冲与性能
 
-采集组件对 NV21 使用有界缓冲池；跨回调保存数据时用 `copyData()`，高性能链路可用 `retain()` / `close()`，但必须成对释放。WebRTC 音频桥使用有界 PCM 队列，`pcmUnderrunBytes` 或 `pcmDroppedBytes` 持续增长表示生产和消费速率不匹配。
+采集组件对 NV21 使用有界缓冲池；跨回调保存数据时用 `copyData()`，高性能链路可用 `retain()` / `close()`，但必须成对释放。WebRTC 音频桥按 10 ms 节拍发送 PCM，队列最多保留 120 ms，启动时只保留最近 40 ms。推流稳定后，`pcmUnderrunBytes` 或 `pcmDroppedBytes` 持续增长表示采集与发送速率不匹配。
 
 ## 混淆、签名和存储
 

@@ -260,10 +260,10 @@ class CaptureLifecycleAcceptanceTest {
                 lifecycle = activity.lifecycle.currentState,
                 title = activity.findViewById<TextView>(R.id.statusTitle).text.toString(),
                 audioText = activity.findViewById<TextView>(R.id.audioMetrics).text.toString(),
-                startEnabled = activity.findViewById<View>(R.id.startButton).isEnabled,
-                stopEnabled = activity.findViewById<View>(R.id.stopButton).isEnabled,
-                saveEnabled = activity.findViewById<View>(R.id.saveFrameButton).isEnabled,
-                recordEnabled = activity.findViewById<View>(R.id.startRecordingButton).isEnabled,
+                startEnabled = activity.findViewById<View>(R.id.startButton).isClickable,
+                stopEnabled = activity.findViewById<View>(R.id.stopButton).isClickable,
+                saveEnabled = activity.findViewById<View>(R.id.saveFrameButton).isClickable,
+                recordEnabled = activity.findViewById<View>(R.id.startRecordingButton).isClickable,
             )
         }
         return sample
@@ -275,13 +275,13 @@ class CaptureLifecycleAcceptanceTest {
 
     private fun MediaCaptureActivity.clickEnabled(id: Int) {
         val control = findViewById<View>(id)
-        assertTrue("Disabled control: ${resources.getResourceEntryName(id)}", control.isEnabled)
+        assertTrue("Disabled control: ${resources.getResourceEntryName(id)}", control.isClickable)
         assertTrue("Control did not handle click: ${resources.getResourceEntryName(id)}", control.performClick())
     }
 
     private fun MediaCaptureActivity.select(id: Int, selected: Boolean) {
         val control = findViewById<CheckBox>(id)
-        assertTrue("Disabled media selector: ${resources.getResourceEntryName(id)}", control.isEnabled)
+        assertTrue("Disabled media selector: ${resources.getResourceEntryName(id)}", control.isClickable)
         // CompoundButton can toggle successfully while performClick() returns false when no
         // OnClickListener is installed. Verify the checked state, not that framework return value.
         if (control.isChecked != selected) control.performClick()
