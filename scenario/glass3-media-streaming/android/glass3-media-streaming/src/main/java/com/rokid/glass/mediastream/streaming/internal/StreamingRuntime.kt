@@ -8,6 +8,7 @@ import android.os.Looper
 import android.util.Log
 import com.rokid.glass.mediastream.capture.AudioFrameListener
 import com.rokid.glass.mediastream.capture.CaptureOptions
+import com.rokid.glass.mediastream.capture.CaptureState
 import com.rokid.glass.mediastream.capture.CaptureStatus
 import com.rokid.glass.mediastream.capture.CaptureStatusListener
 import com.rokid.glass.mediastream.capture.GlassMediaCapture
@@ -16,6 +17,7 @@ import com.rokid.glass.mediastream.capture.MediaFailure
 import com.rokid.glass.mediastream.capture.MediaFailureCatalog
 import com.rokid.glass.mediastream.capture.VideoFrameListener
 import com.rokid.glass.mediastream.streaming.StreamingOptions
+import com.rokid.glass.mediastream.streaming.StreamingState
 import com.rokid.glass.mediastream.streaming.StreamingStatus
 import com.rokid.glass.mediastream.streaming.StreamingStatusListener
 import com.rokid.glass.mediastream.transport.signaling.SignalingClient
@@ -28,6 +30,7 @@ internal interface StreamingController {
     fun stop()
     fun release()
     fun currentStatus(): StreamingStatus
+    fun isReleaseComplete(): Boolean = currentStatus().state == StreamingState.RELEASED
 }
 
 internal interface CaptureSession {
@@ -41,6 +44,7 @@ internal interface CaptureSession {
     fun stop()
     fun release()
     fun currentStatus(): CaptureStatus
+    fun isReleaseComplete(): Boolean = currentStatus().state == CaptureState.RELEASED
 }
 
 internal interface SignalingSession {
@@ -102,6 +106,8 @@ internal class GlassCaptureSession(
     override fun release() = capture.release()
 
     override fun currentStatus(): CaptureStatus = capture.currentStatus()
+
+    override fun isReleaseComplete(): Boolean = capture.isReleaseComplete()
 }
 
 internal class GlassSignalingSession(

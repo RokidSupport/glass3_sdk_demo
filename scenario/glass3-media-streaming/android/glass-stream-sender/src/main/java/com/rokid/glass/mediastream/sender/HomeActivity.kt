@@ -2,10 +2,12 @@ package com.rokid.glass.mediastream.sender
 
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import com.rokid.glass.mediastream.sender.ui.GlassControlsActivity
 import com.rokid.glass.mediastream.sender.capture.MediaCaptureActivity
 import com.rokid.glass.mediastream.sender.databinding.ActivityHomeBinding
 import com.rokid.glass.mediastream.sender.streaming.StreamingActivity
+import com.rokid.glass.mediastream.sender.streaming.StreamingSessionState
 
 /**
  * Glass3 端的正式功能入口。
@@ -24,7 +26,11 @@ class HomeActivity : GlassControlsActivity() {
             startActivity(Intent(this, StreamingActivity::class.java))
         }
         binding.captureEntry.setOnClickListener {
-            startActivity(Intent(this, MediaCaptureActivity::class.java))
+            if (StreamingSessionState.snapshot.options == null) {
+                startActivity(Intent(this, MediaCaptureActivity::class.java))
+            } else {
+                Toast.makeText(this, R.string.stop_stream_before_capture, Toast.LENGTH_SHORT).show()
+            }
         }
         binding.streamingEntry.requestFocus()
     }

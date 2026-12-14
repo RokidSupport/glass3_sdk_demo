@@ -22,6 +22,10 @@ The detailed guides linked from this README are currently in Chinese.
 2. On the glasses, open **音视频传输** (Media streaming), select **扫一扫** (Scan), and aim at the QR code on the page.
 3. Confirm the receiver and media mode, then select **开始传输** (Start streaming). Select **开启声音** (Enable audio) in the browser after the audio track arrives.
 
+In audio and video or video-only mode, turn on **AR 叠加** (AR overlay) before streaming to see the glasses display over the camera feed in the browser. The setting defaults to off. To switch it during a session, stop streaming, change the setting, and start again.
+
+After starting a stream on the glasses, you can return to the launcher or open another page. Reopen **音视频传输** to check or stop the active session, or use the stop action in the system notification. Removing the demo task or force-stopping the app ends the session. After the browser disconnects, the glasses wait up to 30 seconds for it to reconnect.
+
 The glasses UI follows the [Glass 3 × Rvis design guidelines](https://rvis-design.rokid.com/). Swipe on the temple to move focus, and tap to confirm. When device offline voice commands are available, say “扫一扫” (Scan), “开始传输” (Start streaming), or “停止传输” (Stop streaming). The glasses remember the last receiver that successfully streamed. Scan again to switch receivers.
 
 ## Data flow

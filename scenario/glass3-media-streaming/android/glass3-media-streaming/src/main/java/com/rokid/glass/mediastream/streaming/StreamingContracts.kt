@@ -21,6 +21,8 @@ data class StreamingStatus @JvmOverloads constructor(
     val stats: StreamingStats = StreamingStats(),
     val retryAttempt: Int = 0,
     val failure: MediaFailure? = null,
+    /** An automatic reconnect is pending after the reported failure. */
+    val retryScheduled: Boolean = false,
 )
 
 /**

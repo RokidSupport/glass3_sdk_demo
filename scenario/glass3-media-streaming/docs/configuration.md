@@ -93,6 +93,10 @@ StreamingOptions(
 
 `maxVideoBitrateBps` 必须为正数，是编码器的上限，不是最低保证值；不填写时保持默认策略。WebRTC 仍可根据网络与负载降低码率、帧率或分辨率，本入口不承诺锁定输出尺寸。`videoQualityLimitationReason` 可用于排查发送端的带宽或 CPU 限制，未取得数据时为 `unknown`。
 
+## AR 叠加
+
+使用 `GlassMediaStreamer` 时传入 `StreamingOptions(videoCapture = VideoCaptureOptions(enableMix = true), serverUrl = serverUrl)`。CameraShare 会把眼镜屏幕内容合成到摄像头 NV21 帧，浏览器通过原有视频轨道接收。此选项默认关闭，仅在启用视频时生效。
+
 ## 缓冲与性能
 
 采集组件对 NV21 使用有界缓冲池；跨回调保存数据时用 `copyData()`，高性能链路可用 `retain()` / `close()`，但必须成对释放。WebRTC 音频桥按 10 ms 节拍发送 PCM，队列最多保留 120 ms，启动时只保留最近 40 ms。推流稳定后，`pcmUnderrunBytes` 或 `pcmDroppedBytes` 持续增长表示采集与发送速率不匹配。

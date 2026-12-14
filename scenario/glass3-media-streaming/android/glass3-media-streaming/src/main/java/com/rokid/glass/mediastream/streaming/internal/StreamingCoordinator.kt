@@ -221,6 +221,9 @@ internal class StreamingCoordinator(
 
     override fun currentStatus(): StreamingStatus = synchronized(lock) { status }
 
+    override fun isReleaseComplete(): Boolean =
+        currentStatus().state == StreamingState.RELEASED && capture.isReleaseComplete()
+
     private fun connectAttempt(runGeneration: Long) {
         val attempt = synchronized(lock) {
             if (!isRunInStateLocked(runGeneration, StreamingState.PREPARING)) return
@@ -839,13 +842,14 @@ internal class StreamingCoordinator(
             peerGeneration += 1
 
             stateMachine.moveTo(StreamingState.ERROR)
+            val nextRetry = if (retryAttempt >= MAX_RETRY_COUNT) null else retryAttempt + 1
             status = StreamingStatus(
                 state = StreamingState.ERROR,
                 stats = status.stats,
                 retryAttempt = retryAttempt,
                 failure = failure,
+                retryScheduled = nextRetry != null,
             )
-            val nextRetry = if (retryAttempt >= MAX_RETRY_COUNT) null else retryAttempt + 1
             FailurePlan(
                 cleanup = detachAttemptLocked(stopCapture = true),
                 notification = notificationLocked(),
@@ -893,6 +897,7 @@ internal class StreamingCoordinator(
             peerGeneration += 1
 
             val exhausted = retryAttempt >= MAX_RETRY_COUNT
+            val nextRetry = if (exhausted) null else retryAttempt + 1
             val finalFailure = if (exhausted && reportedFailure.code != MediaErrorCode.NETWORK_DISCONNECTED) {
                 failure(
                     MediaErrorCode.NETWORK_DISCONNECTED,
@@ -908,8 +913,8 @@ internal class StreamingCoordinator(
                 stats = status.stats,
                 retryAttempt = retryAttempt,
                 failure = finalFailure,
+                retryScheduled = nextRetry != null,
             )
-            val nextRetry = if (exhausted) null else retryAttempt + 1
             FailurePlan(
                 cleanup = detachAttemptLocked(stopCapture = true),
                 notification = notificationLocked(),

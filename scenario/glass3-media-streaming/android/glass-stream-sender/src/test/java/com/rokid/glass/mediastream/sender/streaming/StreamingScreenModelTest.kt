@@ -64,6 +64,16 @@ class StreamingScreenModelTest {
     }
 
     @Test
+    fun automatic_reconnect_remains_stoppable_without_exposing_start_controls() {
+        val view = model.render(StreamingStatus(StreamingState.ERROR, retryScheduled = true))
+
+        assertTrue(view.stopEnabled)
+        assertFalse(view.startEnabled)
+        assertFalse(view.retryEnabled)
+        assertFalse(view.inputsEnabled)
+    }
+
+    @Test
     fun waiting_receiver_explains_that_browser_must_be_started() {
         val viewState = model.render(StreamingStatus(StreamingState.WAITING_RECEIVER))
 

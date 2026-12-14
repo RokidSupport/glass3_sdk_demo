@@ -77,4 +77,7 @@ class GlassMediaCapture private constructor(
     }
 
     fun currentStatus(): CaptureStatus = controller.currentStatus()
+
+    /** True after the lifecycle worker has finished processing release. */
+    fun isReleaseComplete(): Boolean = controller.isReleaseComplete()
 }

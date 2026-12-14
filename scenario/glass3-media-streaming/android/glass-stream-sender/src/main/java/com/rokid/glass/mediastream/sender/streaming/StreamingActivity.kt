@@ -1,6 +1,5 @@
 package com.rokid.glass.mediastream.sender.streaming
 
-import android.content.SharedPreferences
 import android.graphics.Rect
 import android.os.Bundle
 import android.util.Log
@@ -9,6 +8,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.core.view.isVisible
 import com.rokid.glass.mediastream.capture.MediaErrorCode
 import com.rokid.glass.mediastream.capture.MediaFailureCatalog
+import com.rokid.glass.mediastream.capture.VideoCaptureOptions
 import com.rokid.glass.mediastream.sender.R
 import com.rokid.glass.mediastream.sender.databinding.ActivityStreamingBinding
 import com.rokid.glass.mediastream.sender.databinding.PanelReceiverScanBinding
@@ -17,17 +17,14 @@ import com.rokid.glass.mediastream.sender.pairing.ReceiverQrScanner
 import com.rokid.glass.mediastream.sender.permission.MediaPermissionCoordinator
 import com.rokid.glass.mediastream.sender.ui.GlassControlsActivity
 import com.rokid.glass.mediastream.sender.ui.GlassVoiceCommands
-import com.rokid.glass.mediastream.streaming.GlassMediaStreamer
 import com.rokid.glass.mediastream.streaming.StreamingOptions
 import com.rokid.glass.mediastream.streaming.StreamingState
 import com.rokid.glass.mediastream.streaming.StreamingStatus
 
 class StreamingActivity : GlassControlsActivity() {
     private lateinit var binding: ActivityStreamingBinding
-    private lateinit var streamer: GlassMediaStreamer
     private lateinit var permissions: MediaPermissionCoordinator
     private lateinit var voice: GlassVoiceCommands
-    private lateinit var preferences: SharedPreferences
     private val model = StreamingScreenModel()
     private var status = StreamingStatus(StreamingState.IDLE)
     private var endpoint: ReceiverEndpoint? = null
@@ -36,6 +33,7 @@ class StreamingActivity : GlassControlsActivity() {
     private var localError: String? = null
     private var detailsOpen = false
     private var stopped = false
+    private val sessionObserver: (StreamingSessionSnapshot) -> Unit = ::updateSession
     private val scanBackCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = closeScanner()
     }
@@ -47,6 +45,7 @@ class StreamingActivity : GlassControlsActivity() {
     }
 
     private var mode = MediaMode.BOTH
+    private var arMixEnabled = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,22 +54,26 @@ class StreamingActivity : GlassControlsActivity() {
         binding.streamPage.isFocusable = false
         setContentView(binding.root)
 
-        preferences = getSharedPreferences("media_streaming_settings", MODE_PRIVATE)
+        val preferences = getSharedPreferences(StreamingService.STREAMING_SETTINGS, MODE_PRIVATE)
         endpoint = ReceiverEndpoint.parse(
             savedInstanceState?.getString(KEY_ENDPOINT)
-                ?: preferences.getString(KEY_SUCCESSFUL_SERVER_URL, null),
+                ?: preferences.getString(StreamingService.KEY_SUCCESSFUL_SERVER_URL, null),
         )
         mode = MediaMode.entries[savedInstanceState?.getInt(KEY_MODE) ?: 0]
-        streamer = GlassMediaStreamer.create(applicationContext)
+        arMixEnabled = savedInstanceState?.getBoolean(KEY_AR_MIX) ?: false
         permissions = MediaPermissionCoordinator.register(this)
         voice = GlassVoiceCommands(this, ::render)
         voice.bind()
 
         binding.scanButton.setOnClickListener { requestScan() }
         binding.startButton.setOnClickListener { requestStreaming() }
-        binding.stopButton.setOnClickListener { streamer.stop() }
+        binding.stopButton.setOnClickListener { StreamingService.stop(this) }
         binding.modeButton.setOnClickListener {
             mode = MediaMode.entries[(mode.ordinal + 1) % MediaMode.entries.size]
+            render()
+        }
+        binding.arMixButton.setOnClickListener {
+            arMixEnabled = !arMixEnabled
             render()
         }
         binding.detailsButton.setOnClickListener {
@@ -90,6 +93,7 @@ class StreamingActivity : GlassControlsActivity() {
     override fun onStart() {
         super.onStart()
         stopped = false
+        StreamingSessionState.observe(sessionObserver)
     }
 
     override fun onResume() {
@@ -114,19 +118,19 @@ class StreamingActivity : GlassControlsActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString(KEY_ENDPOINT, endpoint?.url)
         outState.putInt(KEY_MODE, mode.ordinal)
+        outState.putBoolean(KEY_AR_MIX, arMixEnabled)
         super.onSaveInstanceState(outState)
     }
 
     override fun onStop() {
         stopped = true
+        StreamingSessionState.removeObserver(sessionObserver)
         permissionRequest = null
         closeScanner()
-        streamer.stop()
         super.onStop()
     }
 
     override fun onDestroy() {
-        streamer.release()
         voice.close()
         super.onDestroy()
     }
@@ -148,7 +152,6 @@ class StreamingActivity : GlassControlsActivity() {
             panel,
             onIdentified = { receiver ->
                 endpoint = receiver
-                status = streamer.currentStatus()
                 localError = null
                 closeScanner()
                 binding.startButton.requestFocus()
@@ -181,14 +184,14 @@ class StreamingActivity : GlassControlsActivity() {
             serverUrl = receiver.url,
             videoEnabled = mode.video,
             audioEnabled = mode.audio,
+            videoCapture = VideoCaptureOptions(enableMix = mode.video && arMixEnabled),
         )
         withPermissions(mode.video, mode.audio) {
             try {
-                streamer.start(options) { updateStatus(it, receiver) }
-                render()
-            } catch (error: IllegalArgumentException) {
-                Log.w(TAG, "Invalid receiver address", error)
-                localError = getString(R.string.scan_invalid_code)
+                StreamingService.start(this, options)
+            } catch (error: RuntimeException) {
+                Log.w(TAG, "Unable to request streaming service", error)
+                localError = getString(R.string.streaming_service_start_failed)
                 render()
             }
         }
@@ -223,16 +226,13 @@ class StreamingActivity : GlassControlsActivity() {
         }
     }
 
-    private fun updateStatus(next: StreamingStatus, receiver: ReceiverEndpoint) = runOnUiThread {
-        if (isDestroyed || isFinishing) return@runOnUiThread
-        val changed = status.state != next.state || status.failure != next.failure
-        if (changed) {
-            next.failure?.let { Log.w(TAG, "${it.code}: ${it.technicalMessage}", it.cause) }
-            if (next.state == StreamingState.STREAMING) {
-                preferences.edit().putString(KEY_SUCCESSFUL_SERVER_URL, receiver.url).apply()
-            }
+    private fun updateSession(session: StreamingSessionSnapshot) {
+        session.options?.let { options ->
+            endpoint = ReceiverEndpoint.parse(options.serverUrl)
+            mode = MediaMode.entries.first { it.video == options.videoEnabled && it.audio == options.audioEnabled }
+            arMixEnabled = options.videoCapture.enableMix
         }
-        status = next
+        status = session.status
         render()
     }
 
@@ -253,7 +253,10 @@ class StreamingActivity : GlassControlsActivity() {
         binding.actionHint.text = when {
             permissionRequest != null -> getString(R.string.permission_pending)
             status.state == StreamingState.IDLE && ready -> getString(R.string.confirm_stream_hint)
-            streaming -> getString(R.string.sending_mode, getString(mode.label))
+            streaming -> getString(
+                if (mode.video && arMixEnabled) R.string.sending_mode_ar_mix else R.string.sending_mode,
+                getString(mode.label),
+            )
             else -> view.actionHint
         }
         binding.errorStatus.text = localError ?: view.errorText
@@ -269,6 +272,9 @@ class StreamingActivity : GlassControlsActivity() {
         binding.modeButton.isVisible = view.inputsEnabled && ready
         binding.modeButton.isEnabled = inputs
         binding.modeButton.text = getString(R.string.select_mode, getString(mode.label))
+        binding.arMixButton.isVisible = view.inputsEnabled && ready && mode.video
+        binding.arMixButton.isEnabled = inputs
+        binding.arMixButton.setText(if (arMixEnabled) R.string.ar_mix_on else R.string.ar_mix_off)
 
         if (!streaming) detailsOpen = false
         binding.detailsButton.isVisible = streaming
@@ -292,8 +298,8 @@ class StreamingActivity : GlassControlsActivity() {
 
     private companion object {
         const val TAG = "GlassMediaStream"
-        const val KEY_SUCCESSFUL_SERVER_URL = "successful_server_url"
         const val KEY_ENDPOINT = "receiver_endpoint"
         const val KEY_MODE = "media_mode"
+        const val KEY_AR_MIX = "ar_mix_enabled"
     }
 }

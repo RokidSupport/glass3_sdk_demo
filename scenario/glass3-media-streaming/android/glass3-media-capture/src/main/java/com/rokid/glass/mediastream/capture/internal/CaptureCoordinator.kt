@@ -34,6 +34,7 @@ internal interface CaptureController {
     fun release()
     fun currentStatus(): CaptureStatus
     fun isCleanupInProgress(): Boolean = false
+    fun isReleaseComplete(): Boolean = currentStatus().state == CaptureState.RELEASED
     /** Nonblocking cancellation of callbacks/start work; actual resources are released by stop. */
     fun invalidateCallbacks() = Unit
 }

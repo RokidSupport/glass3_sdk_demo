@@ -42,13 +42,13 @@ internal class StreamingScreenModel {
             StreamingState.NEGOTIATING -> "正在与浏览器建立 WebRTC 连接。"
             StreamingState.STREAMING -> "NV21 视频和 PCM 音频正在发送到 PC 浏览器。"
             StreamingState.STOPPING -> "正在关闭媒体连接。"
-            StreamingState.ERROR -> "可重试传输，或扫描新的接收端。"
+            StreamingState.ERROR -> if (status.retryScheduled) "正在准备自动重连。" else "可重试传输，或扫描新的接收端。"
             StreamingState.RELEASED -> "当前页面已经释放媒体资源。"
         }
         val retryHint = status.retryAttempt.takeIf { it > 0 }
             ?.let { "（第 $it 次重连）" }
             .orEmpty()
-        val inputState = state == StreamingState.IDLE || state == StreamingState.ERROR
+        val inputState = state == StreamingState.IDLE || (state == StreamingState.ERROR && !status.retryScheduled)
 
         return StreamingViewState(
             title = title(state),
@@ -63,8 +63,8 @@ internal class StreamingScreenModel {
                 StreamingState.WAITING_RECEIVER,
                 StreamingState.NEGOTIATING,
                 StreamingState.STREAMING,
-            ),
-            retryEnabled = state == StreamingState.ERROR,
+            ) || status.retryScheduled,
+            retryEnabled = state == StreamingState.ERROR && !status.retryScheduled,
             inputsEnabled = inputState,
             keepScreenOn = state == StreamingState.STREAMING,
         )

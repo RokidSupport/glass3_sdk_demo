@@ -17,6 +17,11 @@
     <string name="start_stream">开始传输</string>
     <string name="retry_stream">重试传输</string>
     <string name="stop_stream">停止传输</string>
+    <string name="streaming_notification_title">Glass3 音视频传输</string>
+    <string name="streaming_notification_text">返回眼镜 Demo 查看传输状态，或停止传输</string>
+    <string name="streaming_service_start_failed">无法启动后台传输</string>
+    <string name="streaming_service_retry">请在眼镜 Demo 中检查相机和麦克风权限后重试</string>
+    <string name="stop_stream_before_capture">请先在「音视频传输」停止当前传输，再开始原始媒体采集</string>
     <string name="capture_video_enabled">采集 NV21 视频</string>
     <string name="capture_audio_enabled">采集 PCM 音频</string>
     <string name="start_capture">开始采集</string>
@@ -52,6 +57,9 @@
     <string name="mode_audio">仅音频</string>
     <string name="select_mode">发送模式 · %1$s</string>
     <string name="sending_mode">发送至电脑浏览器 · %1$s</string>
+    <string name="sending_mode_ar_mix">%1$s · AR 叠加</string>
+    <string name="ar_mix_off">AR 叠加 · 关</string>
+    <string name="ar_mix_on">AR 叠加 · 开</string>
     <string name="voice_scan">可说「扫一扫」</string>
     <string name="voice_start">可说「开始传输」或「扫一扫」</string>
     <string name="voice_stop">可说「停止传输」</string>

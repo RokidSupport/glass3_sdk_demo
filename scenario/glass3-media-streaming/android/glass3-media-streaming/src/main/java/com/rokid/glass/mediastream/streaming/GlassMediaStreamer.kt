@@ -39,5 +39,8 @@ class GlassMediaStreamer private constructor(
 
     fun release() = controller.release()
 
+    /** True after release has also finished the queued camera and microphone cleanup. */
+    fun isReleaseComplete(): Boolean = controller.isReleaseComplete()
+
     fun currentStatus(): StreamingStatus = controller.currentStatus()
 }

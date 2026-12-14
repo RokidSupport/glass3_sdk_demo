@@ -35,16 +35,14 @@ class StreamingCoordinatorTest {
     fun requested_video_capture_and_bitrate_reach_their_independent_consumers() {
         val fixture = Fixture()
         val options = fixture.options.copy(
-            videoCapture = VideoCaptureOptions(width = 640, height = 480, fps = 20),
+            videoCapture = VideoCaptureOptions(width = 640, height = 480, fps = 20, enableMix = true),
             maxVideoBitrateBps = 900_000,
         )
         fixture.coordinator.start(options, fixture.listener)
         fixture.signaling().open()
         fixture.signaling().message(SignalingMessage(SignalingType.PEER_READY))
 
-        assertEquals(640, fixture.capture.options?.video?.width)
-        assertEquals(480, fixture.capture.options?.video?.height)
-        assertEquals(20, fixture.capture.options?.video?.fps)
+        assertEquals(options.videoCapture, fixture.capture.options?.video)
         assertEquals(900_000, fixture.publisher().options?.maxVideoBitrateBps)
     }
 
@@ -276,6 +274,7 @@ class StreamingCoordinatorTest {
         )
         assertEquals(listOf(1_000L), fixture.scheduler.activeDelays())
         assertEquals(MediaErrorCode.NETWORK_DISCONNECTED, fixture.status().failure?.code)
+        assertTrue(fixture.status().retryScheduled)
 
         fixture.scheduler.runNext(1_000L)
         assertEquals(1, fixture.status().retryAttempt)
@@ -294,6 +293,7 @@ class StreamingCoordinatorTest {
         assertTrue(fixture.scheduler.activeDelays().isEmpty())
         assertEquals(StreamingState.ERROR, fixture.status().state)
         assertEquals(MediaErrorCode.NETWORK_DISCONNECTED, fixture.status().failure?.code)
+        assertEquals(false, fixture.status().retryScheduled)
         assertTrue(fixture.status().failure?.technicalMessage?.contains("socket four") == true)
     }
 

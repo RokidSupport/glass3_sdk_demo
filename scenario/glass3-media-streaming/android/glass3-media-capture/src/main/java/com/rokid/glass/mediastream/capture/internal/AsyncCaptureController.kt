@@ -119,6 +119,8 @@ internal class AsyncCaptureController(
         !closed && (cleanupRequired || releaseRequested || delegate.isCleanupInProgress())
     }
 
+    override fun isReleaseComplete(): Boolean = synchronized(lock) { closed }
+
     private fun scheduleLocked(delayMs: Long = 0) {
         if (closed || running) return
         pending?.cancel()
