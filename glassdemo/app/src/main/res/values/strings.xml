@@ -454,4 +454,20 @@
     <string name="demo_ak_sk_trustallcerts_status_29">ak=%1$s sk=%2$s trustAllCerts=%3$s</string>
     <string name="demo_screen_x_status_30">SCREEN %1$sx%2$s</string>
     <string name="demo_center_status_31">CENTER %1$s,%2$s</string>
+    <string name="ring_key_test_title">Ring key test</string>
+    <string name="ring_key_test_instruction">With a ring connected: click the left/right key, then click, double-click, or long-press the middle key. The raw KeyEvent, BaseGlassActivity gesture, and recognized custom action are shown below. The RGR01 sends KEYCODE_F1 first; if no other key follows within 500ms, it is treated as a middle-key long press.</string>
+    <string name="ring_key_test_raw_title">Raw KeyEvent</string>
+    <string name="ring_key_test_converted_title">BaseGlassActivity gesture</string>
+    <string name="ring_key_test_action_title">Custom action</string>
+    <string name="ring_key_test_waiting">Waiting for key…</string>
+    <string name="ring_key_test_none">No key handled yet</string>
+    <string name="ring_key_test_custom_action">Returned true and consumed: %1$s</string>
+    <string name="ring_key_test_left_click">Left key single click</string>
+    <string name="ring_key_test_right_click">Right key single click</string>
+    <string name="ring_key_test_middle_click">Middle key single click</string>
+    <string name="ring_key_test_middle_double_click">Middle key double click</string>
+    <string name="ring_key_test_middle_long_press">Middle key long press (F1)</string>
+    <string name="ring_key_test_key_f2">Other key F2</string>
+    <string name="ring_key_test_not_base">Not converted by BaseGlassActivity: %1$s</string>
+    <string name="ring_key_test_exit_hint">Press Back to exit</string>
 </resources>

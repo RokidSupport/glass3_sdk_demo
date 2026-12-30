@@ -143,6 +143,11 @@
         <activity
             android:name="com.rokid.glass.IdentificationActivity"
             android:exported="true" />
+        <activity
+            android:name="com.rokid.glass.RingKeyTestActivity"
+            android:exported="true"
+            android:label="@string/ring_key_test_title"
+            android:theme="@style/Theme.Glessedemo" />
         <service
             android:name="com.rokid.glass.AudioService"
             android:enabled="true"
