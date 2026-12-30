@@ -1,8 +1,14 @@
 package com.rokid.glass
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import com.rokid.glass.base.BaseGlassActivity
@@ -21,6 +27,7 @@ class RingKeyTestActivity : BaseGlassActivity() {
         const val TAG = "RingKeyTestActivity"
         const val DOUBLE_CLICK_TIMEOUT_MS = 500L
         const val LONG_PRESS_TIMEOUT_MS = 500L
+        const val F1_DOUBLE_CLICK_WINDOW_MS = 500L
     }
 
     override val translateTouchToGlassGesture = false
@@ -28,11 +35,31 @@ class RingKeyTestActivity : BaseGlassActivity() {
     private val actionHandler = Handler(Looper.getMainLooper())
     private var pendingSingleClick: Runnable? = null
     private var pendingLongPress: Runnable? = null
+    private var lastF1DownAt = 0L
+    private var recentF1Count = 0
+    private var consumedRingDoubleBackUp = false
+
+    // 息屏时 RGR01 单击的 F1 会先被 WindowManager 当作唤醒键消费，不会进入 Activity。
+    // 因此只能在屏幕亮起后通过系统广播补记这个“单击亮屏”事件。
+    private val screenOnReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_ON) {
+                Log.i(TAG, "SCREEN_ON while activity alive")
+                showCustomAction(getString(R.string.ring_key_test_screen_on))
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityRingKeyTestBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        val screenOnFilter = IntentFilter(Intent.ACTION_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(screenOnReceiver, screenOnFilter, RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(screenOnReceiver, screenOnFilter)
+        }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -43,10 +70,31 @@ class RingKeyTestActivity : BaseGlassActivity() {
         Log.i(TAG, "RAW $raw")
         binding.tvRingRawValue.text = raw
 
-        // RGR01 的 F1 可能只是按键过程中先到的前置事件：普通单击是 F1 后约 300ms 到 ENTER。
-        // 所以收到后续按键时取消“长按”的延时判定，不要在 F1 到达时立刻判成长按。
-        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode != KeyEvent.KEYCODE_F1) {
-            cancelPendingLongPress()
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            if (event.keyCode == KeyEvent.KEYCODE_F1) {
+                rememberF1Press()
+            } else {
+                val wasRapidF1 = recentF1Count >= 2
+                recentF1Count = 0
+                cancelPendingLongPress()
+
+                // RGR01 中间键双击的原始序列是 F1 → F1 → BACK。
+                // 只拦截“F1 后紧跟 BACK”的指环双击，普通返回键仍可退出页面。
+                if (event.keyCode == KeyEvent.KEYCODE_BACK && wasRapidF1) {
+                    cancelPendingSingleClick()
+                    showCustomAction(getString(R.string.ring_key_test_middle_double_click))
+                    consumedRingDoubleBackUp = true
+                    return true
+                }
+            }
+        }
+
+        if (event.keyCode == KeyEvent.KEYCODE_BACK &&
+            event.action == KeyEvent.ACTION_UP &&
+            consumedRingDoubleBackUp
+        ) {
+            consumedRingDoubleBackUp = false
+            return true
         }
 
         // 中间键用原始 KeyEvent 自己识别双击。GlassKeyInput 对 100ms 内的同名手势会去重，
@@ -134,6 +182,13 @@ class RingKeyTestActivity : BaseGlassActivity() {
         pendingLongPress = null
     }
 
+    private fun rememberF1Press() {
+        val now = SystemClock.uptimeMillis()
+        recentF1Count =
+            if (now - lastF1DownAt <= F1_DOUBLE_CLICK_WINDOW_MS) recentF1Count + 1 else 1
+        lastF1DownAt = now
+    }
+
     private fun cancelPendingSingleClick() {
         pendingSingleClick?.let { actionHandler.removeCallbacks(it) }
         pendingSingleClick = null
@@ -148,6 +203,7 @@ class RingKeyTestActivity : BaseGlassActivity() {
     override fun onDestroy() {
         cancelPendingSingleClick()
         cancelPendingLongPress()
+        unregisterReceiver(screenOnReceiver)
         super.onDestroy()
     }
 

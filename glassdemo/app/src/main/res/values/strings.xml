@@ -455,7 +455,7 @@
     <string name="demo_screen_x_status_30">SCREEN %1$sx%2$s</string>
     <string name="demo_center_status_31">CENTER %1$s,%2$s</string>
     <string name="ring_key_test_title">Ring key test</string>
-    <string name="ring_key_test_instruction">With a ring connected: click the left/right key, then click, double-click, or long-press the middle key. The raw KeyEvent, BaseGlassActivity gesture, and recognized custom action are shown below. The RGR01 sends KEYCODE_F1 first; if no other key follows within 500ms, it is treated as a middle-key long press.</string>
+    <string name="ring_key_test_instruction">With a ring connected: click the left/right key, then click, double-click, or long-press the middle key. The raw KeyEvent, BaseGlassActivity gesture, and recognized custom action are shown below. RGR01 sends KEYCODE_F1 first; with no following key for 500ms it is a long press. Middle double-click arrives as F1 → F1 → BACK and is intercepted here. While the screen is off, the F1 wake key is consumed by the system; this page records the screen-on broadcast.</string>
     <string name="ring_key_test_raw_title">Raw KeyEvent</string>
     <string name="ring_key_test_converted_title">BaseGlassActivity gesture</string>
     <string name="ring_key_test_action_title">Custom action</string>
@@ -467,6 +467,7 @@
     <string name="ring_key_test_middle_click">Middle key single click</string>
     <string name="ring_key_test_middle_double_click">Middle key double click</string>
     <string name="ring_key_test_middle_long_press">Middle key long press (F1)</string>
+    <string name="ring_key_test_screen_on">Ring single click: screen-on wake</string>
     <string name="ring_key_test_key_f2">Other key F2</string>
     <string name="ring_key_test_not_base">Not converted by BaseGlassActivity: %1$s</string>
     <string name="ring_key_test_exit_hint">Press Back to exit</string>

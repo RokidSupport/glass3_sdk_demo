@@ -451,7 +451,7 @@
     <string name="demo_screen_x_status_30">屏幕 %1$sx%2$s</string>
     <string name="demo_center_status_31">中心 %1$s,%2$s</string>
     <string name="ring_key_test_title">指环按键测试</string>
-    <string name="ring_key_test_instruction">指环连接后：左右键单击，再测试中间键单击、双击和长按。下方显示原始 KeyEvent、BaseGlassActivity 转换结果和识别到的自定义事件。RGR01 会先上报 KEYCODE_F1；500ms 内没有后续按键才判为中间键长按。</string>
+    <string name="ring_key_test_instruction">指环连接后：左右键单击，再测试中间键单击、双击和长按。下方显示原始 KeyEvent、BaseGlassActivity 转换结果和识别到的自定义事件。RGR01 先上报 KEYCODE_F1；500ms 内无后续按键判为长按。中间键双击会以 F1 → F1 → BACK 上报，本页已拦截。息屏时 F1 被系统用于亮屏，本页通过屏幕亮起广播记录该事件。</string>
     <string name="ring_key_test_raw_title">原始 KeyEvent</string>
     <string name="ring_key_test_converted_title">BaseGlassActivity 转换结果</string>
     <string name="ring_key_test_action_title">自定义处理</string>
@@ -463,6 +463,7 @@
     <string name="ring_key_test_middle_click">中间键单击</string>
     <string name="ring_key_test_middle_double_click">中间键双击</string>
     <string name="ring_key_test_middle_long_press">中间键长按（F1）</string>
+    <string name="ring_key_test_screen_on">指环单击：亮屏唤醒</string>
     <string name="ring_key_test_key_f2">其他按键 F2</string>
     <string name="ring_key_test_not_base">未经过 BaseGlassActivity 转换：%1$s</string>
     <string name="ring_key_test_exit_hint">按返回键退出</string>
